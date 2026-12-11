@@ -13,7 +13,8 @@ export type HotkeyFeature = 'dictation' | 'assistant';
 export type ReplySpeed = 'patient' | 'balanced' | 'snappy';
 export type ConfirmLevel = 'sensitive' | 'all';
 export type SearchEngine = 'bing' | 'google' | 'duckduckgo';
-export type WhisperModelSize = 'base.en' | 'small.en';
+export type WhisperModelSize = 'base.en' | 'small.en' | 'turbo';
+export type VoiceEngineId = 'natural' | 'system';
 export type ProviderId = 'mock' | 'copilot' | 'azure-openai';
 
 export interface SiteShortcut {
@@ -36,7 +37,19 @@ export interface Settings {
   whisperModel: WhisperModelSize;
   replySpeed: ReplySpeed;
   speakReplies: boolean;
+  /** 'natural' = local neural voice (Kokoro); 'system' = Windows voices. */
+  voiceEngine: VoiceEngineId;
+  naturalVoice: string;
+  /** Speaking rate for the natural voice, 0.8 to 1.3. */
+  voiceSpeed: number;
+  /** Windows voice name, used when voiceEngine is 'system' or the natural voice isn't ready. */
   voiceName: string;
+  /** Words and names Parley should expect to hear (sent to the speech model as a hint). */
+  vocabulary: string[];
+  /** Browser noise suppression on the microphone. Off by default: it can blur quiet words. */
+  noiseFilter: boolean;
+  /** Keep the microphone open for a short while after each use so the first word isn't cut off. */
+  keepMicReady: boolean;
   autoCloseAfterAnswer: boolean;
   searchEngine: SearchEngine;
   siteShortcuts: SiteShortcut[];
@@ -115,6 +128,23 @@ export interface ModelStatus {
   error?: string;
 }
 
+export interface VoiceStatus {
+  downloaded: boolean;
+  downloading: boolean;
+  progress: number; // 0..1
+  error?: string;
+}
+
+/** One synthesized piece of a reply, pushed from main to the renderer that asked for it. */
+export interface VoiceAudio {
+  id: string;
+  seq: number;
+  samples?: Float32Array;
+  sampleRate: number;
+  last: boolean;
+  error?: string;
+}
+
 export type HotkeyPhase = 'down' | 'up' | 'tap' | 'cancel' | 'lock';
 
 export interface HotkeyEvent {
@@ -124,7 +154,8 @@ export interface HotkeyEvent {
 
 export type PowerAction = 'lock' | 'sleep' | 'restart' | 'shutdown';
 
-export type TranscribeMode = 'dictation' | 'assistant';
+/** 'test' only returns the text (the microphone check in Settings). */
+export type TranscribeMode = 'dictation' | 'assistant' | 'test';
 
 export interface TranscribeResult {
   text: string;

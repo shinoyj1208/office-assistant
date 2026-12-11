@@ -1,6 +1,6 @@
 // Island state machine: idle, hub, control centre, listening, thinking, result, confirm, error.
 import { create } from 'zustand';
-import { REPLY_SPEED_MS, type AuthStatus, type CommandOutcome, type HotkeyEvent, type ModelStatus, type Settings, type TranscribeMode } from '@parley/shared';
+import { REPLY_SPEED_MS, type AuthStatus, type CommandOutcome, type HotkeyEvent, type HotkeyFeature, type ModelStatus, type Settings } from '@parley/shared';
 import { api } from '../api';
 import { Recorder } from '../audio/recorder';
 import { isSpeaking, speak, stopSpeaking } from '../audio/tts';
@@ -9,7 +9,7 @@ export type View = 'idle' | 'hub' | 'control' | 'listening' | 'thinking' | 'resu
 export type ControlTab = 'today' | 'todo' | 'mail' | 'chat' | 'apps' | 'power';
 
 interface Listening {
-  mode: TranscribeMode;
+  mode: HotkeyFeature;
   locked: boolean;
   handsFree: boolean;
 }
@@ -77,7 +77,7 @@ export function showOutcome(o: CommandOutcome, opts: { speakIt?: boolean } = {})
   const s = get().settings;
   const text = o.status === 'needs_confirm' ? `Please confirm. ${o.confirmText ?? ''}` : o.speak ?? o.message;
   if (opts.speakIt && s?.speakReplies && text) {
-    void speak(text, s.voiceName).then(() => {
+    void speak(text, s).then(() => {
       if (s.autoCloseAfterAnswer && view === 'result') scheduleDismiss(2500);
     });
     if (view !== 'result' || !s.autoCloseAfterAnswer) scheduleDismiss(o.lines?.length ? 20000 : 9000);
@@ -133,7 +133,7 @@ export async function undoOutcome() {
 
 // ---------------- voice ----------------
 
-async function startListening(mode: TranscribeMode, handsFree = false) {
+async function startListening(mode: HotkeyFeature, handsFree = false) {
   clearTimers();
   if (isSpeaking()) stopSpeaking(); // interrupt by talking
   if (recorder.active) recorder.cancel();
@@ -141,7 +141,9 @@ async function startListening(mode: TranscribeMode, handsFree = false) {
   returnView = v === 'control' || v === 'hub' ? v : 'idle';
   put({ view: 'listening', listening: { mode, locked: false, handsFree }, level: 0, outcome: null, notice: null });
   try {
-    await recorder.start({ deviceId: get().settings?.micDeviceId, onLevel: (level) => put({ level }) });
+    const s = get().settings;
+    recorder.keepReadyMs = s?.keepMicReady === false ? 0 : 90_000;
+    await recorder.start({ deviceId: s?.micDeviceId, noiseFilter: s?.noiseFilter, onLevel: (level) => put({ level }) });
   } catch (e) {
     put({ listening: null });
     showOutcome({ id: 'mic', status: 'error', message: `Microphone unavailable: ${(e as Error).message}`, at: new Date().toISOString() });
@@ -150,32 +152,44 @@ async function startListening(mode: TranscribeMode, handsFree = false) {
   if (handsFree) startVad();
 }
 
-/** Hands-free mode: stop after the reply-speed silence once speech has started. */
+/**
+ * Hands-free mode: stop after the reply-speed silence once speech has started. "Silence" is
+ * measured against the room's own noise floor, so quiet speakers aren't cut off mid-sentence and
+ * a noisy room doesn't keep the microphone open forever.
+ */
 function startVad() {
   const s = get().settings;
   const silenceMs = REPLY_SPEED_MS[s?.replySpeed ?? 'balanced'];
-  let heard = false;
+  let speechMs = 0;
   let quietSince = Date.now();
+  let floor = 0.05; // running estimate of background level (0..1 scale of the level meter)
   const startedAt = Date.now();
+  let last = Date.now();
   window.clearInterval(vadTimer);
   vadTimer = window.setInterval(() => {
-    const lvl = get().level;
-    if (lvl > 0.12) {
-      heard = true;
-      quietSince = Date.now();
-    }
     const now = Date.now();
-    if (!heard && now - startedAt > 6000) {
+    const dt = now - last;
+    last = now;
+    const lvl = get().level;
+    // The floor follows quiet moments quickly and loud ones slowly.
+    floor = lvl < floor ? floor * 0.7 + lvl * 0.3 : floor * 0.995 + lvl * 0.005;
+    const speaking = lvl > Math.max(0.07, floor * 2.2);
+    if (speaking) {
+      speechMs += dt;
+      quietSince = now;
+    }
+    const heard = speechMs >= 250; // ignore clicks and coughs
+    if (!heard && now - startedAt > 7000) {
       window.clearInterval(vadTimer);
       cancelListening();
     } else if (heard && now - quietSince > silenceMs) {
       window.clearInterval(vadTimer);
       void finishListening();
-    } else if (now - startedAt > 30000) {
+    } else if (now - startedAt > 45000) {
       window.clearInterval(vadTimer);
       void finishListening();
     }
-  }, 60);
+  }, 50);
 }
 
 export function cancelListening() {
@@ -191,8 +205,9 @@ export async function finishListening() {
   window.clearInterval(vadTimer);
   const l = get().listening;
   if (!l || !recorder.active) return;
-  const audio = recorder.stop();
   put({ listening: null, view: 'thinking', thinkingLabel: l.mode === 'dictation' ? 'Transcribing…' : 'Thinking…' });
+  // Hands-free stops after a silence, so no tail is needed; a key release keeps a short tail.
+  const audio = await recorder.stop(l.handsFree ? 0 : 300);
   if (l.mode === 'dictation') await api.invoke('island:focus', false);
   const m = get().model;
   if (m && !m.downloaded) put({ thinkingLabel: 'Getting the speech model ready…' });

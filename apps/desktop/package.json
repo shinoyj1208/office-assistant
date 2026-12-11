@@ -16,23 +16,24 @@
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "electron-store": "^8.2.0",
+    "kokoro-js": "1.2.1",
     "uiohook-napi": "^1.5.5"
   },
   "devDependencies": {
     "@azure/msal-node": "^7.2.4",
+    "@parley/ai": "workspace:*",
+    "@parley/auth": "workspace:*",
+    "@parley/commands": "workspace:*",
+    "@parley/graph": "workspace:*",
+    "@parley/platform": "workspace:*",
+    "@parley/renderer": "workspace:*",
+    "@parley/shared": "workspace:*",
+    "@parley/speech": "workspace:*",
     "chrono-node": "^2.10.3",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "vite": "^8.4.2",
-    "zod": "^4.6.7",
-    "@parley/commands": "workspace:*",
-    "@parley/platform": "workspace:*",
-    "@parley/graph": "workspace:*",
-    "@parley/ai": "workspace:*",
-    "@parley/auth": "workspace:*",
-    "@parley/speech": "workspace:*",
-    "@parley/shared": "workspace:*",
-    "@parley/renderer": "workspace:*"
+    "zod": "^4.6.7"
   }
 }

@@ -9,3 +9,6 @@ onlyBuiltDependencies:
   - sharp
   - uiohook-napi
   - protobufjs
+
+overrides:
+  kokoro-js>@huggingface/transformers: 4.3.2

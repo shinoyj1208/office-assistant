@@ -1,7 +1,7 @@
 // Typed IPC contract between the renderer (via preload) and the main process.
 import type {
   AppEntry, AuthStatus, ChatMessage, Chord, CommandOutcome, HotkeyEvent, HotkeyFeature,
-  MailItem, ModelStatus, PowerAction, Settings, TodoItem, TranscribeMode, TranscribeResult,
+  MailItem, ModelStatus, VoiceAudio, VoiceStatus, PowerAction, Settings, TodoItem, TranscribeMode, TranscribeResult,
 } from './types';
 
 /** Request/response channels: name -> [args tuple, result]. */
@@ -25,6 +25,10 @@ export interface InvokeMap {
   'speech:transcribe': [[audio: Float32Array, mode: TranscribeMode], TranscribeResult];
   'speech:modelStatus': [[], ModelStatus];
   'speech:downloadModel': [[], ModelStatus];
+  'voice:status': [[], VoiceStatus];
+  'voice:download': [[], VoiceStatus];
+  'voice:speak': [[text: string, opts?: { voice?: string; speed?: number }], { id: string }];
+  'voice:stop': [[id: string], void];
   'island:resize': [[size: { width: number; height: number }], void];
   'island:focus': [[focus: boolean], void];
   'window:openSettings': [[section?: string], void];
@@ -41,6 +45,8 @@ export interface EventMap {
   'settings:changed': Settings;
   'auth:changed': AuthStatus;
   'model:progress': ModelStatus;
+  'voice:progress': VoiceStatus;
+  'voice:audio': VoiceAudio;
   'island:show': { view: 'hub' | 'control'; tab?: string };
   'island:outcome': CommandOutcome;
   'data:changed': { what: 'todos' | 'mail' | 'results' | 'chat' };
@@ -60,11 +66,12 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'command:run', 'command:confirm', 'command:undo', 'results:recent',
   'todos:list', 'todos:complete', 'mail:unread', 'mail:open', 'apps:list', 'apps:open',
   'power:run', 'speech:transcribe', 'speech:modelStatus', 'speech:downloadModel',
+  'voice:status', 'voice:download', 'voice:speak', 'voice:stop',
   'island:resize', 'island:focus', 'window:openSettings', 'chat:history', 'chat:clear',
   'data:deleteAll', 'hotkey:record', 'app:info',
 ];
 
 export const EVENT_CHANNELS: EventChannel[] = [
-  'hotkey', 'settings:changed', 'auth:changed', 'model:progress', 'island:show',
+  'hotkey', 'settings:changed', 'auth:changed', 'model:progress', 'voice:progress', 'voice:audio', 'island:show',
   'island:outcome', 'data:changed',
 ];

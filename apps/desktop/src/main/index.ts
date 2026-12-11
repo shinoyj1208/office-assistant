@@ -7,6 +7,7 @@ import { Logger, type InvokeChannel, type InvokeMap, type Settings } from '@parl
 import { HotkeyService } from './hotkeys';
 import { Services } from './services';
 import { AppStore } from './store';
+import { VoiceService } from './voice';
 import { WindowManager, hardenSession } from './windows';
 
 if (!app.requestSingleInstanceLock()) {
@@ -33,6 +34,7 @@ let tray: Tray | null = null;
 const windows = new WindowManager();
 let store: AppStore;
 let services: Services;
+let voice: VoiceService;
 let hotkeys: HotkeyService;
 
 function handle<K extends InvokeChannel>(channel: K, fn: (e: IpcMainInvokeEvent, ...args: InvokeMap[K][0]) => Promise<InvokeMap[K][1]> | InvokeMap[K][1]) {
@@ -101,10 +103,20 @@ function registerIpc() {
   });
   handle('speech:transcribe', async (_e, audio, mode) => {
     const samples = audio instanceof Float32Array ? audio : new Float32Array(audio as ArrayLike<number>);
-    return services.transcribe(samples, mode === 'dictation' ? 'dictation' : 'assistant');
+    return services.transcribe(samples, mode === 'dictation' || mode === 'test' ? mode : 'assistant');
   });
   handle('speech:modelStatus', () => services.modelStatus());
   handle('speech:downloadModel', () => services.downloadModel());
+  handle('voice:status', () => voice.status());
+  handle('voice:download', () => voice.download());
+  handle('voice:speak', (e, text, opts) => {
+    if (typeof text !== 'string') throw new Error('Text required.');
+    const sender = e.sender;
+    return voice.speak(text.slice(0, 2000), (a) => {
+      if (!sender.isDestroyed()) sender.send('voice:audio', a);
+    }, opts);
+  });
+  handle('voice:stop', (_e, id) => voice.stop(String(id)));
   handle('island:resize', (_e, size) => windows.resizeIsland(size));
   handle('island:focus', (_e, focus) => windows.focusIsland(focus));
   handle('window:openSettings', (_e, section) => windows.openSettings(section));
@@ -182,12 +194,14 @@ app.whenReady().then(() => {
     dataChanged: (what) => windows.broadcast('data:changed', { what }),
     reminderFired: () => windows.broadcast('data:changed', { what: 'todos' }),
   });
+  voice = new VoiceService(() => store.settings, log, (s) => windows.broadcast('voice:progress', s));
   hotkeys = new HotkeyService(() => store.settings.hotkeys, (e) => windows.send(windows.island, 'hotkey', e));
   hotkeys.enabled = store.settings.hotkeysEnabled;
   registerIpc();
   windows.createIsland();
   createTray();
   services.start();
+  voice.warmUp();
   try {
     hotkeys.start();
   } catch (e) {

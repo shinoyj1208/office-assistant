@@ -10,7 +10,7 @@ import { GraphClient, GraphNetworkError } from '@parley/graph';
 import { createPlatformAdapter } from '@parley/platform';
 import { WhisperEngine, cleanTranscript, durationSeconds, trimSilence } from '@parley/speech';
 import {
-  WHISPER_MODELS, type AuthStatus, type ChatMessage, type CommandOutcome, type Logger, type MailItem,
+  BASE_VOCABULARY, WHISPER_MODELS, type AuthStatus, type ChatMessage, type CommandOutcome, type Logger, type MailItem,
   type ModelStatus, type Settings, type TodoItem, type TranscribeMode, type TranscribeResult,
 } from '@parley/shared';
 import type { AppStore, LocalReminder } from './store';
@@ -36,6 +36,11 @@ export class Services {
 
   constructor(private store: AppStore, private log: Logger, private events: ServiceEvents) {
     this.configureAuth();
+    // Small replaced Base as the default because it's far more accurate with names and noise.
+    // Move earlier installs over if they never downloaded Base.
+    if (store.settings.whisperModel === 'base.en' && !this.engine().isDownloaded()) {
+      store.setSettings({ whisperModel: 'small.en' });
+    }
     this.modelState = { model: store.settings.whisperModel, downloaded: false, downloading: false, progress: 0 };
     this.refreshModelState();
     this.chats = store.loadChats();
@@ -76,6 +81,18 @@ export class Services {
     this.tickReminders();
     void this.flushQueue();
     void this.platform.listApps(); // warm the app list
+    // Load the speech model in the background so the first command isn't slow.
+    this.timers.push(setTimeout(() => this.warmUpSpeech(), 3000));
+  }
+
+  private warmUpSpeech() {
+    const e = this.engine();
+    if (!e.isDownloaded() || e.loaded) return;
+    const started = Date.now();
+    void e.load().then(
+      () => this.log.info('model.warm', { ms: Date.now() - started }),
+      (err) => this.log.warn('model.warmFailed', { error: err as Error }),
+    );
   }
 
   stop() {
@@ -354,12 +371,12 @@ export class Services {
 
   private engine(): WhisperEngine {
     const size = this.store.settings.whisperModel;
-    const repo = WHISPER_MODELS[size].repo;
-    if (!this.whisper || this.whisper.repo !== repo) {
+    const info = WHISPER_MODELS[size] ?? WHISPER_MODELS['small.en'];
+    if (!this.whisper || this.whisper.repo !== info.repo) {
       this.whisper?.dispose();
       this.whisper = new WhisperEngine({
         cacheDir: path.join(app.getPath('userData'), 'models'),
-        repo,
+        model: { repo: info.repo, multilingual: info.multilingual, dtype: info.dtype },
         onProgress: (p) => {
           this.modelState = { ...this.modelState, model: size, downloading: p < 1, progress: p };
           this.events.modelProgress(this.modelState);
@@ -395,6 +412,19 @@ export class Services {
     return this.modelState;
   }
 
+  /** Names and words to hint to the speech model: the user's, then the app's own. */
+  private vocabularyPrompt(): string {
+    const s = this.store.settings;
+    const words = [
+      s.userName,
+      ...(s.vocabulary ?? []),
+      ...s.wordReplacements.map((r) => r.to),
+      ...s.siteShortcuts.map((x) => x.name),
+      ...BASE_VOCABULARY,
+    ].map((w) => w?.trim()).filter((w): w is string => !!w);
+    return [...new Set(words)].slice(0, 30).join(', ') + '.';
+  }
+
   async transcribe(audio: Float32Array, mode: TranscribeMode): Promise<TranscribeResult> {
     const trimmed = trimSilence(audio);
     if (durationSeconds(trimmed) < 0.3) return { text: '', notice: "I didn't hear anything." };
@@ -405,7 +435,7 @@ export class Services {
     const started = Date.now();
     let raw: string;
     try {
-      raw = await e.transcribe(trimmed);
+      raw = await e.transcribe(trimmed, this.vocabularyPrompt());
     } catch (err) {
       this.log.error('transcribe.failed', { error: err as Error });
       return { text: '', notice: `Speech recognition failed: ${(err as Error).message}` };
@@ -414,6 +444,7 @@ export class Services {
     }
     const text = cleanTranscript(raw, this.store.settings.wordReplacements);
     this.log.info('transcribed', { mode, seconds: Math.round(durationSeconds(trimmed) * 10) / 10, ms: Date.now() - started, chars: text.length });
+    if (mode === 'test') return text ? { text } : { text: '', notice: "I didn't catch that." };
     if (!text) return { text: '', notice: "I didn't catch that." };
     if (mode === 'dictation') {
       const pasted = await this.platform.pasteText(text);
@@ -430,6 +461,7 @@ export class Services {
     }
     if (prev.whisperModel !== next.whisperModel) {
       this.refreshModelState();
+      this.warmUpSpeech();
       this.events.modelProgress(this.modelState);
     }
     if (prev.rememberChats !== next.rememberChats) this.store.saveChats(this.chats);

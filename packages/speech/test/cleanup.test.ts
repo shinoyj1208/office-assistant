@@ -12,6 +12,11 @@ describe('cleanTranscript', () => {
   it('collapses stutters and capitalises sentences', () => {
     expect(cleanTranscript('the the report is done. next we review')).toBe('The report is done. Next we review.');
   });
+  it('turns times written with a dot into clock times', () => {
+    expect(cleanTranscript('Call Priya at 4.30 tomorrow')).toBe('Call Priya at 4:30 tomorrow.');
+    expect(cleanTranscript('the meeting is 10.15 a.m. on friday')).toBe('The meeting is 10:15 AM on friday.');
+    expect(cleanTranscript('revenue grew 4.5 percent')).toBe('Revenue grew 4.5 percent.');
+  });
   it('applies custom vocabulary', () => {
     expect(cleanTranscript('send it to contoso', [{ from: 'contoso', to: 'Contoso Ltd' }])).toBe('Send it to Contoso Ltd.');
   });
@@ -26,6 +31,6 @@ describe('trimSilence', () => {
     for (let i = 16000; i < 32000; i++) a[i] = Math.sin(i / 5) * 0.3;
     const t = trimSilence(a);
     expect(t.length).toBeGreaterThan(16000);
-    expect(t.length).toBeLessThan(24000);
+    expect(t.length).toBeLessThan(27000); // 1 s of speech plus 300 ms padding each side
   });
 });

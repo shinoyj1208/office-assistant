@@ -1,6 +1,6 @@
 // Settings: one searchable window with a left menu and plain-language descriptions (Section 14.0.3).
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { WHISPER_MODELS, type AuthStatus, type HotkeyFeature, type ModelStatus, type Settings } from '@parley/shared';
+import { NATURAL_VOICES, WHISPER_MODELS, type AuthStatus, type HotkeyFeature, type ModelStatus, type Settings, type VoiceStatus } from '@parley/shared';
 import { api } from '../api';
 import { Recorder } from '../audio/recorder';
 import { listVoices, speak } from '../audio/tts';
@@ -50,34 +50,90 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
-function MicTest({ deviceId }: { deviceId: string }) {
+function MicTest({ s, modelReady }: { s: Settings; modelReady: boolean }) {
   const [level, setLevel] = useState(0);
-  const [on, setOn] = useState(false);
+  const [phase, setPhase] = useState<'idle' | 'recording' | 'working'>('idle');
+  const [heard, setHeard] = useState('');
   const [err, setErr] = useState('');
   const rec = useRef(new Recorder());
-  useEffect(() => () => rec.current.cancel(), []);
-  const toggle = async () => {
-    if (on) {
-      rec.current.cancel();
-      setOn(false);
-      setLevel(0);
+  const timer = useRef(0);
+  useEffect(() => () => { window.clearTimeout(timer.current); rec.current.cancel(); }, []);
+  const finish = async () => {
+    window.clearTimeout(timer.current);
+    setPhase('working');
+    setLevel(0);
+    const audio = await rec.current.stop(300);
+    if (!modelReady) {
+      setPhase('idle');
+      setHeard('');
       return;
     }
-    setErr('');
     try {
-      await rec.current.start({ deviceId, onLevel: setLevel });
-      setOn(true);
-      setTimeout(() => { rec.current.cancel(); setOn(false); setLevel(0); }, 6000);
+      const r = await api.invoke('speech:transcribe', audio, 'test');
+      setHeard(r.text ? `“${r.text}”` : r.notice ?? "I didn't catch that.");
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setPhase('idle');
+  };
+  const start = async () => {
+    setErr('');
+    setHeard('');
+    try {
+      await rec.current.start({ deviceId: s.micDeviceId, noiseFilter: s.noiseFilter, onLevel: setLevel });
+      setPhase('recording');
+      timer.current = window.setTimeout(() => void finish(), 6000);
     } catch (e) {
       setErr((e as Error).message);
     }
   };
   return (
     <div className="mic-test">
-      <button className="btn small" onClick={() => void toggle()}>{on ? 'Stop' : 'Test microphone'}</button>
-      <div className="meter" aria-label="Microphone level"><span style={{ width: `${Math.round(level * 100)}%` }} /></div>
+      <div className="row-gap">
+        <button className="btn small" disabled={phase === 'working'} onClick={() => void (phase === 'recording' ? finish() : start())}>
+          {phase === 'recording' ? 'Stop' : phase === 'working' ? 'Listening back…' : 'Test microphone'}
+        </button>
+        <div className="meter" aria-label="Microphone level"><span style={{ width: `${Math.round(level * 100)}%` }} /></div>
+      </div>
+      {phase === 'recording' ? <span className="sub">Say a sentence, like “Remind me to call Priya at 4:30 tomorrow.”</span> : null}
+      {heard ? <span className="heard">Parley heard: {heard}</span> : null}
+      {!modelReady && phase === 'idle' && !heard ? <span className="sub">Download the speech model to see what Parley hears.</span> : null}
       {err ? <span className="error-text">{err}</span> : null}
     </div>
+  );
+}
+
+function VoiceControl({ status }: { status: VoiceStatus | null }) {
+  if (!status) return null;
+  if (status.downloading) {
+    return (
+      <div className="progress-wrap">
+        <div className="meter"><span style={{ width: `${Math.round(status.progress * 100)}%` }} /></div>
+        <span className="sub">{Math.round(status.progress * 100)}%</span>
+      </div>
+    );
+  }
+  if (status.downloaded) return <span className="badge ok">Ready on this computer</span>;
+  return (
+    <div className="col">
+      <button className="btn small accent" onClick={() => void api.invoke('voice:download')}>Download natural voice (about 330 MB)</button>
+      <span className="sub">Until then, Parley uses the Windows voice.</span>
+      {status.error ? <span className="error-text">{status.error}</span> : null}
+    </div>
+  );
+}
+
+function VocabularyEditor({ s, update }: { s: Settings; update: (p: Partial<Settings>) => void }) {
+  const [text, setText] = useState((s.vocabulary ?? []).join(', '));
+  return (
+    <textarea
+      rows={2}
+      value={text}
+      aria-label="Names and words"
+      placeholder="Priya, Contoso, Fabrikam, OKRs, Jira"
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => update({ vocabulary: [...new Set(text.split(/[,\n]/).map((w) => w.trim()).filter(Boolean))].slice(0, 40) })}
+    />
   );
 }
 
@@ -169,6 +225,7 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
   const [query, setQuery] = useState('');
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [clientId, setClientId] = useState('');
@@ -177,6 +234,7 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
     void api.invoke('settings:get').then((x) => { setS(x); setClientId(x.clientId); });
     void api.invoke('auth:status').then(setAuth);
     void api.invoke('speech:modelStatus').then(setModel);
+    void api.invoke('voice:status').then(setVoiceStatus);
     void api.invoke('app:info').then(setInfo);
     void listVoices().then((v) => setVoices(v.filter((x) => x.lang.startsWith('en'))));
     const loadMics = () => navigator.mediaDevices.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === 'audioinput')));
@@ -186,6 +244,7 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
       api.on('settings:changed', setS),
       api.on('auth:changed', setAuth),
       api.on('model:progress', setModel),
+      api.on('voice:progress', setVoiceStatus),
       api.on('island:show', ({ tab }) => {
         const id = tab?.split(':')[1];
         if (id && SECTIONS.some((x) => x.id === id)) setSection(id as SectionId);
@@ -239,13 +298,16 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
                 </li>
                 <li>
                   <h3>2. Check your microphone</h3>
-                  <p className="sub">Speak and watch the bar move. When Windows asks, allow microphone access.</p>
-                  <MicTest deviceId={s.micDeviceId} />
+                  <p className="sub">Speak and watch the bar move. When Windows asks, allow microphone access. Once the speech model is downloaded, this also shows what Parley heard.</p>
+                  <MicTest s={s} modelReady={!!model?.downloaded} />
                 </li>
-                <li className={model?.downloaded ? 'done' : ''}>
-                  <h3>3. Download the speech model</h3>
-                  <p className="sub">Speech is recognised on this computer with Whisper ({WHISPER_MODELS[s.whisperModel].label}). One download, then it works offline.</p>
-                  <ModelControl model={model} />
+                <li className={model?.downloaded && voiceStatus?.downloaded ? 'done' : ''}>
+                  <h3>3. Download speech recognition and the natural voice</h3>
+                  <p className="sub">Both run on this computer: Whisper to understand you, and a natural voice to answer. One download each, then they work offline.</p>
+                  <div className="col">
+                    <ModelControl model={model} />
+                    <VoiceControl status={voiceStatus} />
+                  </div>
                 </li>
                 <li>
                   <h3>4. Try it</h3>
@@ -294,32 +356,66 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
                     <option value="default">System default</option>
                     {mics.filter((m) => m.deviceId && m.deviceId !== 'default').map((m) => <option key={m.deviceId} value={m.deviceId}>{m.label || 'Microphone'}</option>)}
                   </select>
-                  <MicTest deviceId={s.micDeviceId} />
+                  <MicTest s={s} modelReady={!!model?.downloaded} />
                 </div>
               </Row>
-              <Row title="Speech model" desc="Larger is more accurate with accents and noisy rooms, but slower and bigger." keywords="whisper">
+              <Row title="Speech model" desc="Larger models understand accents, names and noisy rooms better, but take longer to answer. Times are for a typical laptop." keywords="whisper">
                 <div className="col">
                   <select value={s.whisperModel} onChange={(e) => update({ whisperModel: e.target.value as Settings['whisperModel'] })} aria-label="Speech model">
-                    {Object.entries(WHISPER_MODELS).map(([k, v]) => <option key={k} value={k}>{v.label}, {v.size}</option>)}
+                    {Object.entries(WHISPER_MODELS).map(([k, v]) => <option key={k} value={k}>{v.label} · {v.size.replace("about ", "")}</option>)}
                   </select>
                   <ModelControl model={model} />
                 </div>
               </Row>
-              <Row title="Word replacements" desc="Fix words the model often gets wrong. One per line: heard => written." keywords="custom vocabulary">
+              <Row title="Names and words" desc="People, companies and terms you say often. Parley tells the speech model to expect them, so they're spelled right." keywords="vocabulary custom words names accuracy">
+                <VocabularyEditor s={s} update={update} />
+              </Row>
+              <Row title="Word replacements" desc="Fix words the model still gets wrong. One per line: heard => written." keywords="custom vocabulary">
                 <ReplacementEditor s={s} update={update} />
               </Row>
-              <Row title="Speak replies" desc="Read answers aloud with a Windows voice.">
+              <Row title="Keep microphone ready" desc="Keeps the microphone open for 90 seconds after you talk, so your first word is never cut off. Windows shows the microphone as in use during that time." keywords="cut off first word latency">
+                <Toggle label="Keep microphone ready" checked={s.keepMicReady} onChange={(v) => update({ keepMicReady: v })} />
+              </Row>
+              <Row title="Background noise filter" desc="Turn on in loud places. In a normal room, leaving it off is more accurate, because the filter can blur quiet words." keywords="noise suppression">
+                <Toggle label="Background noise filter" checked={s.noiseFilter} onChange={(v) => update({ noiseFilter: v })} />
+              </Row>
+              <Row title="Speak replies" desc="Read answers aloud.">
                 <Toggle label="Speak replies" checked={s.speakReplies} onChange={(v) => update({ speakReplies: v })} />
               </Row>
-              <Row title="Voice" desc="Installed Windows voices." keywords="speaker tts">
-                <div className="row-gap">
-                  <select value={s.voiceName} onChange={(e) => update({ voiceName: e.target.value })} aria-label="Voice">
-                    <option value="">System default</option>
-                    {voices.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
-                  </select>
-                  <button className="btn small" onClick={() => void speak('Hello. This is how I sound.', s.voiceName)}>Play</button>
-                </div>
+              <Row title="Voice type" desc="The natural voice runs on this computer and sounds like a person. The Windows voice needs no download." keywords="speaker tts humanized robotic">
+                <select value={s.voiceEngine} onChange={(e) => update({ voiceEngine: e.target.value as Settings['voiceEngine'] })} aria-label="Voice type">
+                  <option value="natural">Natural (recommended)</option>
+                  <option value="system">Windows voice</option>
+                </select>
               </Row>
+              {s.voiceEngine === 'natural' ? (
+                <>
+                  <Row title="Voice" desc="Pick the one you like best." keywords="speaker tts">
+                    <div className="col">
+                      <div className="row-gap">
+                        <select value={s.naturalVoice} onChange={(e) => update({ naturalVoice: e.target.value })} aria-label="Natural voice">
+                          {NATURAL_VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                        </select>
+                        <button className="btn small" disabled={!voiceStatus?.downloaded} onClick={() => void speak("Hi! I've added that to your to-do list. Anything else?", s)}>Play</button>
+                      </div>
+                      <VoiceControl status={voiceStatus} />
+                    </div>
+                  </Row>
+                  <Row title="Speaking speed" desc={`${s.voiceSpeed.toFixed(2)}×`} keywords="rate">
+                    <input type="range" min={0.8} max={1.3} step={0.05} value={s.voiceSpeed} aria-label="Speaking speed" onChange={(e) => update({ voiceSpeed: Number(e.target.value) })} />
+                  </Row>
+                </>
+              ) : (
+                <Row title="Voice" desc="Installed Windows voices." keywords="speaker tts">
+                  <div className="row-gap">
+                    <select value={s.voiceName} onChange={(e) => update({ voiceName: e.target.value })} aria-label="Voice">
+                      <option value="">System default</option>
+                      {voices.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+                    </select>
+                    <button className="btn small" onClick={() => void speak('Hello. This is how I sound.', s)}>Play</button>
+                  </div>
+                </Row>
+              )}
               <Row title="Reply speed" desc="When you tap to talk hands-free, how long Parley waits after you pause before answering.">
                 <select value={s.replySpeed} onChange={(e) => update({ replySpeed: e.target.value as Settings['replySpeed'] })} aria-label="Reply speed">
                   <option value="patient">Patient</option><option value="balanced">Balanced</option><option value="snappy">Snappy</option>

@@ -22,6 +22,10 @@ export function cleanTranscript(raw: string, replacements: Replacement[] = []): 
     if (!r.from.trim()) continue;
     t = t.replace(new RegExp(`\\b${escapeRe(r.from.trim())}\\b`, 'gi'), r.to);
   }
+  // Whisper often writes times as "4.30": make them "4:30" so reminders parse.
+  t = t
+    .replace(/\b(at|by|until|till|from|before|after|around|between|and)\s+(\d{1,2})\.([0-5]\d)\b/gi, '$1 $2:$3')
+    .replace(/\b(\d{1,2})\.([0-5]\d)\s*([ap])\.?\s?m\b\.?/gi, (_, h, m, ap) => `${h}:${m} ${ap.toUpperCase()}M`);
   t = t.replace(/\s+([,.!?;:])/g, '$1').replace(/([,.!?;:])(?=[A-Za-z])/g, '$1 ').replace(/^[,.;:\s]+/, '');
   if (!t) return '';
   t = t[0].toUpperCase() + t.slice(1);

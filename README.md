@@ -35,10 +35,29 @@ If `node_modules/electron/dist/electron.exe` is missing after install, run `node
 
 Without a client ID the app still works: to-dos and reminders are kept on this computer, and mail is unavailable.
 
-### Speech model
+### Speech model and natural voice
 
-Settings > Get started > *Download*. This downloads Whisper base.en (about 140 MB) once into the app data folder.
-After that, transcription runs locally and offline.
+Settings > Get started has two downloads. Each runs once, into the app data folder, and then works offline:
+
+- **Speech recognition (Whisper).** Choose under Settings > Voice & listening > *Speech model*:
+
+  | Model | Download | Notes |
+  |---|---|---|
+  | Base (English) | ~290 MB | Fastest (about 1 s per command); fine in a quiet room |
+  | Small (English) | ~510 MB | Default (about 3 s); better with names, accents and background noise |
+  | Large Turbo | ~1.1 GB | Best with strong accents; about 8 s per command |
+
+- **Natural voice (Kokoro-82M, Apache 2.0, ~330 MB).** Replies are spoken by a neural voice that runs on this computer
+  instead of the Windows David/Zira voices. Nine English voices, adjustable speed. Until it's downloaded, or if it fails,
+  Parley falls back to the Windows voice.
+
+### Getting the best recognition
+
+- Settings > Voice & listening > **Test microphone** records a sentence and shows exactly what Parley heard.
+- Add people, companies and jargon under **Names and words**. They are passed to Whisper as context, so it spells them your way.
+- Leave **Background noise filter** off unless the room is loud: the filter can blur quiet words.
+- **Keep microphone ready** (on by default) keeps the microphone open for 90 seconds after use and keeps the last 0.6 s
+  of audio, so a word spoken at the same moment as the key press isn't lost.
 
 ## Default shortcuts
 
@@ -77,7 +96,7 @@ office-assistant/
   packages/graph     Graph client: mail, To Do, calendar; 401 refresh, 429 Retry-After, offline errors
   packages/auth      MSAL public client (PKCE, system browser), cache encrypted with safeStorage
   packages/platform  Windows adapter (Start-menu app lookup, https-only URLs, clipboard paste + restore, power) + small macOS adapter
-  packages/speech    Whisper wrapper, silence trimming, transcript cleanup
+  packages/speech    Whisper engine (vocabulary prompt, long-audio chunking), Kokoro voice engine, silence trimming, transcript cleanup
 ```
 
 | Spec section | Where |
@@ -89,7 +108,7 @@ office-assistant/
 | 4.5 Mail | unread list and summary, search, reply drafts; `send_mail` is in the schema but disabled |
 | 4.7 Island | `renderer/src/island/*` |
 | 4.8 Settings | `renderer/src/settings/Settings.tsx` (searchable, left menu, "what stays on this computer", delete all data) |
-| 4.10 Conversation | Talk key hold or tap, reply speed (Patient/Balanced/Snappy), interrupt by talking, auto-close, OS voices, 30-day memory (opt-in) |
+| 4.10 Conversation | Talk key hold or tap, reply speed (Patient/Balanced/Snappy), interrupt by talking, auto-close, natural voice (`packages/speech/src/voice.ts`, `apps/desktop/src/main/voice.ts`, `renderer/src/audio/tts.ts`) with Windows voices as fallback, 30-day memory (opt-in) |
 | 12 Security | context isolation, sandbox, no node integration, strict CSP in builds, https-only external links, IPC origin check, redacted logs |
 
 ## Deviations from the spec (and why)
