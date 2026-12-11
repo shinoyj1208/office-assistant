@@ -1,0 +1,25 @@
+{
+  "name": "office-assistant",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Parley (working name): voice-first desktop assistant. Monorepo root.",
+  "scripts": {
+    "dev": "pnpm --filter @parley/desktop dev",
+    "build": "pnpm --filter @parley/desktop build",
+    "start": "pnpm --filter @parley/desktop start",
+    "dist": "pnpm --filter @parley/desktop dist",
+    "dist:dir": "pnpm --filter @parley/desktop dist:dir",
+    "icons": "node scripts/make-icons.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tslib": "^2.9.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "type": "module"
+}

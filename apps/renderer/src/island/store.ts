@@ -1,0 +1,259 @@
+// Island state machine: idle, hub, control centre, listening, thinking, result, confirm, error.
+import { create } from 'zustand';
+import { REPLY_SPEED_MS, type AuthStatus, type CommandOutcome, type HotkeyEvent, type ModelStatus, type Settings, type TranscribeMode } from '@parley/shared';
+import { api } from '../api';
+import { Recorder } from '../audio/recorder';
+import { isSpeaking, speak, stopSpeaking } from '../audio/tts';
+
+export type View = 'idle' | 'hub' | 'control' | 'listening' | 'thinking' | 'result' | 'confirm' | 'error';
+export type ControlTab = 'today' | 'todo' | 'mail' | 'chat' | 'apps' | 'power';
+
+interface Listening {
+  mode: TranscribeMode;
+  locked: boolean;
+  handsFree: boolean;
+}
+
+interface IslandState {
+  view: View;
+  tab: ControlTab;
+  listening: Listening | null;
+  level: number;
+  outcome: CommandOutcome | null;
+  notice: string | null;
+  thinkingLabel: string;
+  settings: Settings | null;
+  auth: AuthStatus | null;
+  model: ModelStatus | null;
+  hoverHold: boolean;
+  set(p: Partial<IslandState>): void;
+}
+
+export const useIsland = create<IslandState>((set) => ({
+  view: 'idle',
+  tab: 'today',
+  listening: null,
+  level: 0,
+  outcome: null,
+  notice: null,
+  thinkingLabel: 'Working…',
+  settings: null,
+  auth: null,
+  model: null,
+  hoverHold: false,
+  set: (p) => set(p),
+}));
+
+const get = () => useIsland.getState();
+const put = (p: Partial<IslandState>) => useIsland.getState().set(p);
+
+const recorder = new Recorder();
+let dismissTimer: number | undefined;
+let vadTimer: number | undefined;
+/** The view to go back to after a voice interaction. */
+let returnView: View = 'idle';
+
+function clearTimers() {
+  window.clearTimeout(dismissTimer);
+  window.clearInterval(vadTimer);
+}
+
+export function goIdle() {
+  clearTimers();
+  put({ view: 'idle', outcome: null, notice: null, listening: null });
+  void api.invoke('island:focus', false);
+}
+
+export function openView(view: 'hub' | 'control', tab?: ControlTab) {
+  clearTimers();
+  put({ view, ...(tab ? { tab } : {}), outcome: null, notice: null });
+}
+
+/** Show a result, error or confirm card and schedule auto-dismiss where it makes sense. */
+export function showOutcome(o: CommandOutcome, opts: { speakIt?: boolean } = {}) {
+  clearTimers();
+  const view: View = o.status === 'needs_confirm' ? 'confirm' : o.status === 'error' ? 'error' : 'result';
+  put({ view, outcome: o, notice: null, listening: null });
+  const s = get().settings;
+  const text = o.status === 'needs_confirm' ? `Please confirm. ${o.confirmText ?? ''}` : o.speak ?? o.message;
+  if (opts.speakIt && s?.speakReplies && text) {
+    void speak(text, s.voiceName).then(() => {
+      if (s.autoCloseAfterAnswer && view === 'result') scheduleDismiss(2500);
+    });
+    if (view !== 'result' || !s.autoCloseAfterAnswer) scheduleDismiss(o.lines?.length ? 20000 : 9000);
+  } else if (view !== 'confirm') {
+    scheduleDismiss(o.lines?.length || o.undoable ? 12000 : 6000);
+  }
+}
+
+export function showNotice(text: string, ms = 3500) {
+  clearTimers();
+  put({ view: 'result', outcome: null, notice: text, listening: null });
+  scheduleDismiss(ms);
+}
+
+function scheduleDismiss(ms: number) {
+  window.clearTimeout(dismissTimer);
+  dismissTimer = window.setTimeout(function tick() {
+    if (get().hoverHold) {
+      dismissTimer = window.setTimeout(tick, 1000);
+      return;
+    }
+    const v = get().view;
+    if (v === 'result' || v === 'error') put({ view: returnView === 'control' || returnView === 'hub' ? returnView : 'idle', outcome: null, notice: null });
+  }, ms);
+}
+
+export async function runTyped(text: string, opts: { speakIt?: boolean } = {}) {
+  const t = text.trim();
+  if (!t) return;
+  returnView = get().view === 'control' ? 'control' : 'idle';
+  put({ view: 'thinking', thinkingLabel: 'Working…' });
+  try {
+    const o = await api.invoke('command:run', t, 'typed');
+    showOutcome(o, opts);
+  } catch (e) {
+    showOutcome({ id: 'x', status: 'error', message: (e as Error).message, at: new Date().toISOString() });
+  }
+}
+
+export async function confirmOutcome(accept: boolean) {
+  const o = get().outcome;
+  if (!o) return goIdle();
+  put({ view: 'thinking', thinkingLabel: accept ? 'Working…' : 'Cancelling…' });
+  showOutcome(await api.invoke('command:confirm', o.id, accept));
+}
+
+export async function undoOutcome() {
+  const o = get().outcome;
+  if (!o) return;
+  put({ view: 'thinking', thinkingLabel: 'Undoing…' });
+  showOutcome(await api.invoke('command:undo', o.id));
+}
+
+// ---------------- voice ----------------
+
+async function startListening(mode: TranscribeMode, handsFree = false) {
+  clearTimers();
+  if (isSpeaking()) stopSpeaking(); // interrupt by talking
+  if (recorder.active) recorder.cancel();
+  const v = get().view;
+  returnView = v === 'control' || v === 'hub' ? v : 'idle';
+  put({ view: 'listening', listening: { mode, locked: false, handsFree }, level: 0, outcome: null, notice: null });
+  try {
+    await recorder.start({ deviceId: get().settings?.micDeviceId, onLevel: (level) => put({ level }) });
+  } catch (e) {
+    put({ listening: null });
+    showOutcome({ id: 'mic', status: 'error', message: `Microphone unavailable: ${(e as Error).message}`, at: new Date().toISOString() });
+    return;
+  }
+  if (handsFree) startVad();
+}
+
+/** Hands-free mode: stop after the reply-speed silence once speech has started. */
+function startVad() {
+  const s = get().settings;
+  const silenceMs = REPLY_SPEED_MS[s?.replySpeed ?? 'balanced'];
+  let heard = false;
+  let quietSince = Date.now();
+  const startedAt = Date.now();
+  window.clearInterval(vadTimer);
+  vadTimer = window.setInterval(() => {
+    const lvl = get().level;
+    if (lvl > 0.12) {
+      heard = true;
+      quietSince = Date.now();
+    }
+    const now = Date.now();
+    if (!heard && now - startedAt > 6000) {
+      window.clearInterval(vadTimer);
+      cancelListening();
+    } else if (heard && now - quietSince > silenceMs) {
+      window.clearInterval(vadTimer);
+      void finishListening();
+    } else if (now - startedAt > 30000) {
+      window.clearInterval(vadTimer);
+      void finishListening();
+    }
+  }, 60);
+}
+
+export function cancelListening() {
+  window.clearInterval(vadTimer);
+  recorder.cancel();
+  put({ listening: null });
+  const back = returnView;
+  if (back === 'hub' || back === 'control') put({ view: back });
+  else goIdle();
+}
+
+export async function finishListening() {
+  window.clearInterval(vadTimer);
+  const l = get().listening;
+  if (!l || !recorder.active) return;
+  const audio = recorder.stop();
+  put({ listening: null, view: 'thinking', thinkingLabel: l.mode === 'dictation' ? 'Transcribing…' : 'Thinking…' });
+  if (l.mode === 'dictation') await api.invoke('island:focus', false);
+  const m = get().model;
+  if (m && !m.downloaded) put({ thinkingLabel: 'Getting the speech model ready…' });
+  try {
+    const r = await api.invoke('speech:transcribe', audio, l.mode);
+    if (l.mode === 'dictation') {
+      if (r.notice) showNotice(r.notice, 4000);
+      else if (r.pasted) showNotice('Inserted', 1200);
+      else goIdle();
+      return;
+    }
+    if (r.outcome) showOutcome(r.outcome, { speakIt: true });
+    else if (r.notice) showNotice(r.notice);
+    else goIdle();
+  } catch (e) {
+    showOutcome({ id: 'tx', status: 'error', message: (e as Error).message, at: new Date().toISOString() });
+  }
+}
+
+/** Start or stop a locked dictation from the hub button. */
+export async function toggleDictation() {
+  const l = get().listening;
+  if (l?.mode === 'dictation') return finishListening();
+  await api.invoke('island:focus', false); // give focus back to the app you were typing in
+  await startListening('dictation');
+  const cur = get().listening;
+  if (cur) put({ listening: { ...cur, locked: true } });
+}
+
+export function talkHandsFree() {
+  void startListening('assistant', true);
+}
+
+export function onHotkey(e: HotkeyEvent) {
+  const l = get().listening;
+  switch (e.phase) {
+    case 'down':
+      if (get().view === 'confirm') return; // never start over a pending confirmation
+      if (l?.locked && l.mode === e.feature) return; // the release ends a locked dictation
+      void startListening(e.feature);
+      break;
+    case 'up':
+      if (l?.mode === e.feature) void finishListening();
+      break;
+    case 'cancel':
+      if (l && l.mode === e.feature && !l.locked) cancelListening();
+      break;
+    case 'tap':
+      if (!l || l.mode !== e.feature) return;
+      if (l.locked) {
+        void finishListening();
+      } else if (e.feature === 'assistant') {
+        // Tap to wake: keep listening hands-free until a pause.
+        put({ listening: { ...l, handsFree: true } });
+        startVad();
+      } else {
+        cancelListening();
+      }
+      break;
+    case 'lock':
+      if (l?.mode === 'dictation') put({ listening: { ...l, locked: true } });
+      break;
+  }
+}

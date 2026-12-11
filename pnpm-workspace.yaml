@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+onlyBuiltDependencies:
+  - electron
+  - esbuild
+  - onnxruntime-node
+  - sharp
+  - uiohook-napi
+  - protobufjs

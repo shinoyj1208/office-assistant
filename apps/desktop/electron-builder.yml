@@ -1,0 +1,34 @@
+appId: com.parley.desktop
+productName: Parley
+electronVersion: 45.7.0
+directories:
+  output: release
+  buildResources: resources
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources
+    to: resources
+asarUnpack:
+  - "**/node_modules/uiohook-napi/**"
+  - "**/node_modules/onnxruntime-node/**"
+  - "**/node_modules/sharp/**"
+  - "**/node_modules/@img/**"
+npmRebuild: false
+win:
+  target:
+    - nsis
+  icon: resources/icon.png
+  # Unsigned for MVP development builds. Add a code-signing certificate before rollout (Section 16).
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: false
+  shortcutName: Parley
+mac:
+  category: public.app-category.productivity
+  target: dmg
+  extendInfo:
+    NSMicrophoneUsageDescription: Parley listens while you hold the talk key, to transcribe on this computer.
