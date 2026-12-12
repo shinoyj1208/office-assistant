@@ -15,7 +15,9 @@ export type ConfirmLevel = 'sensitive' | 'all';
 export type SearchEngine = 'bing' | 'google' | 'duckduckgo';
 export type WhisperModelSize = 'base.en' | 'small.en' | 'turbo';
 export type VoiceEngineId = 'natural' | 'system';
-export type ProviderId = 'mock' | 'copilot' | 'azure-openai';
+/** 'local' = chat model on this computer (default); 'openai' = any OpenAI-compatible server. 'mock' is the old offline-only choice. */
+export type ProviderId = 'local' | 'openai' | 'mock' | 'copilot' | 'azure-openai';
+export type PersonalityId = 'classic' | 'friendly' | 'chad';
 
 export interface SiteShortcut {
   name: string;
@@ -29,7 +31,11 @@ export interface WordReplacement {
 
 export interface Settings {
   userName: string;
-  personality: 'professional';
+  personality: PersonalityId;
+  /** Lets the Chad personality swear. */
+  allowSwearing: boolean;
+  /** After answering a spoken question, keep listening for a reply so you can just talk. */
+  followUp: boolean;
   launchAtLogin: boolean;
   hotkeysEnabled: boolean;
   hotkeys: Record<HotkeyFeature, Chord | null>;
@@ -57,6 +63,9 @@ export interface Settings {
   confirmLevel: ConfirmLevel;
   features: Record<FeatureKey, boolean>;
   aiProvider: ProviderId;
+  /** OpenAI-compatible chat server, e.g. https://api.openai.com/v1 or http://localhost:11434/v1 (Ollama). */
+  apiBaseUrl: string;
+  apiModel: string;
   clientId: string;
   rememberChats: boolean;
   timeZone: string;
@@ -143,6 +152,13 @@ export interface VoiceAudio {
   sampleRate: number;
   last: boolean;
   error?: string;
+}
+
+export interface AIStatus {
+  /** The local chat model. */
+  local: { label: string; size: string; downloaded: boolean; downloading: boolean; progress: number; error?: string };
+  /** An API key is saved (encrypted) for the OpenAI-compatible server. */
+  apiKeySet: boolean;
 }
 
 export type HotkeyPhase = 'down' | 'up' | 'tap' | 'cancel' | 'lock';

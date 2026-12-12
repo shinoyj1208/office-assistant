@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState, type WheelEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
+import { getPersonality, greeting as personaGreeting } from '@parley/ai/src/personality';
 import { api } from '../api';
 import { Mascot } from '../ui/Mascot';
 import { CheckIcon, CloseIcon, GearIcon, GridIcon, ListIcon, MailIcon, MicIcon, SendIcon, TypeIcon, UndoIcon } from '../ui/icons';
@@ -24,10 +25,13 @@ function useFitWindow(ref: React.RefObject<HTMLDivElement | null>) {
   }, [ref]);
 }
 
-function greeting(name?: string) {
-  const h = new Date().getHours();
-  const part = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-  return name ? `${part}, ${name}` : part;
+/** A greeting in the chosen personality; picked once per opening so it doesn't change while you look. */
+function useGreeting() {
+  const s = useIsland((x) => x.settings);
+  return useMemo(
+    () => personaGreeting(getPersonality(s?.personality), { allowSwearing: s?.allowSwearing ?? true, userName: s?.userName, hour: new Date().getHours() }),
+    [s?.personality, s?.userName, s?.allowSwearing],
+  );
 }
 
 function Bars({ level }: { level: number }) {
@@ -43,6 +47,7 @@ function Bars({ level }: { level: number }) {
 
 function Hub() {
   const settings = useIsland((s) => s.settings);
+  const hello = useGreeting();
   const [text, setText] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
   const hk = settings?.hotkeys;
@@ -53,7 +58,7 @@ function Hub() {
       <div className="hub-top">
         <Mascot mood="idle" size={30} />
         <div className="hub-title">
-          <strong>{greeting(settings?.userName)}</strong>
+          <strong>{hello}</strong>
           <span className="sub">{tip}</span>
         </div>
         <button className="icon-btn ghost" aria-label="Close" title="Close (Esc)" onClick={goIdle}><CloseIcon size={14} /></button>
@@ -96,7 +101,7 @@ function Listening() {
   if (!listening) return null;
   const label = listening.mode === 'dictation'
     ? listening.locked ? 'Dictating (locked)' : 'Dictating…'
-    : listening.handsFree ? 'Listening… pause when done' : 'Listening…';
+    : listening.followUp ? "Go ahead, I'm listening…" : listening.handsFree ? 'Listening… pause when done' : 'Listening…';
   const chord = settings?.hotkeys[listening.mode]?.label;
   return (
     <div className="card pill listening" role="status" aria-live="polite">
@@ -152,6 +157,9 @@ function Result() {
         <div className="result-msg">{outcome.message}</div>
         <button className="icon-btn ghost sm" aria-label="Dismiss" onClick={goIdle}><CloseIcon size={13} /></button>
       </div>
+      {outcome.speak && outcome.intentName !== 'ask' && outcome.speak.replace(/\.$/, '') !== outcome.message.replace(/\.$/, '') ? (
+        <p className="result-say">{outcome.speak}</p>
+      ) : null}
       {outcome.lines?.length ? (
         <ul className="result-lines">
           {outcome.lines.map((l, i) => <li key={i}>{l}</li>)}

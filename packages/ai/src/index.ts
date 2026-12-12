@@ -11,3 +11,5 @@ export function createProvider(id: AIProvider['id'], getTimeZone?: () => string)
   if (id === 'azure-openai') { const p = new AzureOpenAIProvider(); if (p.available) return p; }
   return new MockProvider(getTimeZone);
 }
+export * from './personality';
+export * from './chat';

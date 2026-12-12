@@ -1,7 +1,7 @@
 // Typed IPC contract between the renderer (via preload) and the main process.
 import type {
   AppEntry, AuthStatus, ChatMessage, Chord, CommandOutcome, HotkeyEvent, HotkeyFeature,
-  MailItem, ModelStatus, VoiceAudio, VoiceStatus, PowerAction, Settings, TodoItem, TranscribeMode, TranscribeResult,
+  AIStatus, MailItem, ModelStatus, VoiceAudio, VoiceStatus, PowerAction, Settings, TodoItem, TranscribeMode, TranscribeResult,
 } from './types';
 
 /** Request/response channels: name -> [args tuple, result]. */
@@ -29,6 +29,10 @@ export interface InvokeMap {
   'voice:download': [[], VoiceStatus];
   'voice:speak': [[text: string, opts?: { voice?: string; speed?: number }], { id: string }];
   'voice:stop': [[id: string], void];
+  'ai:status': [[], AIStatus];
+  'ai:downloadLocal': [[], AIStatus];
+  'ai:setApiKey': [[key: string], AIStatus];
+  'ai:test': [[], { ok: boolean; reply?: string; error?: string; ms?: number }];
   'island:resize': [[size: { width: number; height: number }], void];
   'island:focus': [[focus: boolean], void];
   'window:openSettings': [[section?: string], void];
@@ -46,6 +50,7 @@ export interface EventMap {
   'auth:changed': AuthStatus;
   'model:progress': ModelStatus;
   'voice:progress': VoiceStatus;
+  'ai:progress': AIStatus;
   'voice:audio': VoiceAudio;
   'island:show': { view: 'hub' | 'control'; tab?: string };
   'island:outcome': CommandOutcome;
@@ -67,11 +72,12 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'todos:list', 'todos:complete', 'mail:unread', 'mail:open', 'apps:list', 'apps:open',
   'power:run', 'speech:transcribe', 'speech:modelStatus', 'speech:downloadModel',
   'voice:status', 'voice:download', 'voice:speak', 'voice:stop',
+  'ai:status', 'ai:downloadLocal', 'ai:setApiKey', 'ai:test',
   'island:resize', 'island:focus', 'window:openSettings', 'chat:history', 'chat:clear',
   'data:deleteAll', 'hotkey:record', 'app:info',
 ];
 
 export const EVENT_CHANNELS: EventChannel[] = [
-  'hotkey', 'settings:changed', 'auth:changed', 'model:progress', 'voice:progress', 'voice:audio', 'island:show',
+  'hotkey', 'settings:changed', 'auth:changed', 'model:progress', 'voice:progress', 'voice:audio', 'ai:progress', 'island:show',
   'island:outcome', 'data:changed',
 ];

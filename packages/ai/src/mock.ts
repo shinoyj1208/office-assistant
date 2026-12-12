@@ -48,28 +48,9 @@ export class MockProvider implements AIProvider {
   constructor(private getTimeZone: () => string = () => Intl.DateTimeFormat().resolvedOptions().timeZone) {}
 
   async ask({ prompt }: { prompt: string; history?: Message[] }): Promise<{ text: string }> {
+    const fact = this.answerFact(prompt);
+    if (fact) return { text: fact };
     const p = prompt.trim().replace(/[?.!]+$/, '');
-    const tz = this.getTimeZone();
-    const now = new Date();
-    if (/\bwhat(?:'s| is)? (?:the )?time\b|\btime is it\b/i.test(p)) {
-      return { text: `It's ${new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(now)}.` };
-    }
-    if (/\b(what(?:'s| is)? (?:the |today'?s )?date|what day is it|which day)\b/i.test(p)) {
-      return { text: `Today is ${new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(now)}.` };
-    }
-    const math = /(?:what(?:'s| is)|calculate|compute)\s+(.+)/i.exec(p);
-    if (math) {
-      const v = evalArithmetic(math[1]);
-      if (v != null) return { text: `That's ${v}.` };
-    }
-    if (/\b(who are you|what are you|your name)\b/i.test(p)) {
-      return { text: "I'm Parley, your desk assistant. I can dictate text, open apps and sites, set reminders, and help with your Outlook mail." };
-    }
-    if (/\b(help|what can you do|commands)\b/i.test(p)) {
-      return {
-        text: 'Try: "Remind me to send the report at 4 PM", "Open Teams", "Summarize my unread mail", "Add buy printer paper to my to-do list", or "Search the web for quarterly planning templates".',
-      };
-    }
     if (/^(hi|hello|hey|good (morning|afternoon|evening))\b/i.test(p)) {
       return { text: 'Hello. What can I do for you?' };
     }
@@ -77,6 +58,34 @@ export class MockProvider implements AIProvider {
     return {
       text: "I'm running in offline mode, so I can't answer open questions yet. I can still set reminders, open apps and sites, and work with your mail. Say \"help\" for examples.",
     };
+  }
+
+  /**
+   * Questions with one exact answer (time, date, arithmetic, what Parley can do). These are
+   * answered here even when a chat model is available, because a small model would guess.
+   */
+  answerFact(prompt: string): string | null {
+    const p = prompt.trim().replace(/[?.!]+$/, '');
+    const tz = this.getTimeZone();
+    const now = new Date();
+    if (/\bwhat(?:'s| is)? (?:the )?time\b|\btime is it\b/i.test(p)) {
+      return `It's ${new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(now)}.`;
+    }
+    if (/\b(what(?:'s| is)? (?:the |today'?s )?date|what day is it|which day)\b/i.test(p)) {
+      return `Today is ${new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(now)}.`;
+    }
+    const math = /(?:what(?:'s| is)|calculate|compute)\s+(.+)/i.exec(p);
+    if (math) {
+      const v = evalArithmetic(math[1]);
+      if (v != null) return `That's ${v}.`;
+    }
+    if (/\b(who are you|what are you|your name)\b/i.test(p)) {
+      return "I'm Parley, your desk assistant. I can dictate text, open apps and sites, set reminders, help with your Outlook mail, and just chat.";
+    }
+    if (/^(help|what can you do|what commands|commands)\b/i.test(p)) {
+      return 'Try: "Remind me to send the report at 4 PM", "Open Teams", "Summarize my unread mail", "Add buy printer paper to my to-do list", or "Search the web for quarterly planning templates". Or just talk to me.';
+    }
+    return null;
   }
 
   async parseIntent(utterance: string, ctx: IntentContext): Promise<unknown | null> {

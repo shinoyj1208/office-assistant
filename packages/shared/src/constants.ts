@@ -13,7 +13,9 @@ export const KEY = {
 
 export const DEFAULT_SETTINGS: Settings = {
   userName: '',
-  personality: 'professional',
+  personality: 'classic',
+  allowSwearing: true,
+  followUp: true,
   launchAtLogin: false,
   hotkeysEnabled: true,
   hotkeys: {
@@ -25,7 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   replySpeed: 'balanced',
   speakReplies: true,
   voiceEngine: 'natural',
-  naturalVoice: 'af_heart',
+  naturalVoice: 'bf_emma',
   voiceSpeed: 1,
   voiceName: '',
   vocabulary: [],
@@ -37,7 +39,9 @@ export const DEFAULT_SETTINGS: Settings = {
   wordReplacements: [],
   confirmLevel: 'sensitive',
   features: { mail: true, todos: true, apps: true, web: true, ask: true, calendar: false },
-  aiProvider: 'mock',
+  aiProvider: 'local',
+  apiBaseUrl: 'https://api.openai.com/v1',
+  apiModel: 'gpt-4o-mini',
   clientId: '',
   rememberChats: false,
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -90,5 +94,13 @@ export const NATURAL_VOICES: { id: string; label: string }[] = [
   { id: 'bm_george', label: 'George (British)' },
   { id: 'bm_fable', label: 'Fable (British, calm)' },
 ];
+
+/** The chat model that runs on this computer (Gemma 3 1B, 4-bit). Chosen for speed on laptop CPUs. */
+export const LOCAL_CHAT_MODEL = {
+  repo: 'onnx-community/gemma-3-1b-it-ONNX',
+  label: 'Gemma 3 1B (runs on this computer)',
+  size: 'about 860 MB',
+  dtype: 'q4',
+};
 
 export const CHAT_RETENTION_DAYS = 30;

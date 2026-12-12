@@ -51,6 +51,32 @@ Settings > Get started has two downloads. Each runs once, into the app data fold
   instead of the Windows David/Zira voices. Nine English voices, adjustable speed. Until it's downloaded, or if it fails,
   Parley falls back to the Windows voice.
 
+### Personalities and conversation
+
+Settings > **Personality** picks how Parley talks: in spoken replies, in the chat, and in the words around every
+command. Each personality comes with a matching natural voice (you can change it afterwards).
+
+| Personality | Style | Voice |
+|---|---|---|
+| Classic | Polite, attentive, apologises when something goes wrong | Emma (British) |
+| Friendly | Warm, upbeat, casual | Heart (American) |
+| Chad | Cocky gym-bro best friend: swears, roasts you, still gets it done. **Allow swearing** off gives a clean version | Fenrir (American, deep) |
+
+Facts are never changed by a personality: times, names and what was done are always stated plainly, and the
+card headline stays factual. **Keep the conversation going** (on by default) makes Parley listen again after it
+answers a spoken question, so you can just talk back.
+
+Open conversation needs a chat model (Settings > **AI provider**):
+
+- **Gemma 3 1B on this computer** (default, ~860 MB, private and offline). Good for chatting and quick ideas, but it's a
+  small model: it can get facts wrong, and a reply takes about 3 to 6 seconds on a laptop CPU. Its built-in safety
+  training tones swearing down, so Chad's openers and sign-offs are added by Parley.
+- **OpenAI-compatible service**: OpenAI, Azure OpenAI, Groq, OpenRouter, or Ollama / LM Studio on this PC (presets
+  for OpenAI and Ollama). Much smarter and usually faster. The API key is encrypted with Windows (safeStorage).
+  With an online service, what you say in chat is sent there. If it's unreachable, Parley falls back to the local model.
+
+Time, date, arithmetic and "help" are always answered exactly by the built-in logic, never by a model.
+
 ### Getting the best recognition
 
 - Settings > Voice & listening > **Test microphone** records a sentence and shows exactly what Parley heard.
@@ -92,7 +118,8 @@ office-assistant/
   apps/renderer/     React + Zustand UI: island, Control Centre, Settings and onboarding
   packages/shared    types, typed IPC contract, logger with redaction, defaults
   packages/commands  Intent schema (zod), rule parser + chrono-node dates, allow-list, risk tiers, pipeline
-  packages/ai        AIProvider interface, MockProvider, Copilot / Azure OpenAI placeholders
+  packages/ai        AIProvider interface, personalities (lines, chat instructions, clean mode), chat engines
+                     (local Gemma, OpenAI-compatible), MockProvider, Copilot / Azure OpenAI placeholders
   packages/graph     Graph client: mail, To Do, calendar; 401 refresh, 429 Retry-After, offline errors
   packages/auth      MSAL public client (PKCE, system browser), cache encrypted with safeStorage
   packages/platform  Windows adapter (Start-menu app lookup, https-only URLs, clipboard paste + restore, power) + small macOS adapter
@@ -108,6 +135,7 @@ office-assistant/
 | 4.5 Mail | unread list and summary, search, reply drafts; `send_mail` is in the schema but disabled |
 | 4.7 Island | `renderer/src/island/*` |
 | 4.8 Settings | `renderer/src/settings/Settings.tsx` (searchable, left menu, "what stays on this computer", delete all data) |
+| Personality | `packages/ai/src/personality.ts`, `apps/desktop/src/main/conversation.ts`, `renderer/src/settings/PersonalitySettings.tsx` |
 | 4.10 Conversation | Talk key hold or tap, reply speed (Patient/Balanced/Snappy), interrupt by talking, auto-close, natural voice (`packages/speech/src/voice.ts`, `apps/desktop/src/main/voice.ts`, `renderer/src/audio/tts.ts`) with Windows voices as fallback, 30-day memory (opt-in) |
 | 12 Security | context isolation, sandbox, no node integration, strict CSP in builds, https-only external links, IPC origin check, redacted logs |
 

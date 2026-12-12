@@ -1,5 +1,7 @@
 // Settings: one searchable window with a left menu and plain-language descriptions (Section 14.0.3).
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { QueryCtx, Row, Toggle } from './controls';
+import { PersonalitySection, ChatModelSection } from './PersonalitySettings';
 import { NATURAL_VOICES, WHISPER_MODELS, type AuthStatus, type HotkeyFeature, type ModelStatus, type Settings, type VoiceStatus } from '@parley/shared';
 import { api } from '../api';
 import { Recorder } from '../audio/recorder';
@@ -10,6 +12,7 @@ import { SearchIcon } from '../ui/icons';
 const SECTIONS = [
   { id: 'welcome', label: 'Get started' },
   { id: 'general', label: 'General' },
+  { id: 'personality', label: 'Personality' },
   { id: 'voice', label: 'Voice & listening' },
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'commands', label: 'Commands & sites' },
@@ -19,36 +22,6 @@ const SECTIONS = [
   { id: 'about', label: 'About' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
-
-const QueryCtx = createContext('');
-
-function matches(q: string, ...texts: (string | undefined)[]) {
-  if (!q) return true;
-  const n = q.toLowerCase();
-  return texts.some((t) => t?.toLowerCase().includes(n));
-}
-
-function Row({ title, desc, children, keywords }: { title: string; desc?: ReactNode; children?: ReactNode; keywords?: string }) {
-  const q = useContext(QueryCtx);
-  if (!matches(q, title, typeof desc === 'string' ? desc : '', keywords)) return null;
-  return (
-    <div className="row">
-      <div className="row-text">
-        <div className="row-title">{title}</div>
-        {desc ? <div className="row-desc">{desc}</div> : null}
-      </div>
-      <div className="row-control">{children}</div>
-    </div>
-  );
-}
-
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button role="switch" aria-checked={checked} aria-label={label} className={`switch ${checked ? 'on' : ''}`} onClick={() => onChange(!checked)}>
-      <span />
-    </button>
-  );
-}
 
 function MicTest({ s, modelReady }: { s: Settings; modelReady: boolean }) {
   const [level, setLevel] = useState(0);
@@ -328,9 +301,6 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
               <Row title="What should Parley call you?" desc="Used in greetings on the island.">
                 <input value={s.userName} onChange={(e) => setS({ ...s, userName: e.target.value })} onBlur={(e) => update({ userName: e.target.value.trim() })} placeholder="Your first name" aria-label="Your name" />
               </Row>
-              <Row title="Personality" desc="The tone of spoken and written replies.">
-                <select value={s.personality} onChange={() => update({ personality: 'professional' })} aria-label="Personality"><option value="professional">Professional (neutral)</option></select>
-              </Row>
               <Row title="Launch at sign-in" desc="Start Parley when you sign in to Windows (installed builds only).">
                 <Toggle label="Launch at sign-in" checked={s.launchAtLogin} onChange={(v) => update({ launchAtLogin: v })} />
               </Row>
@@ -497,21 +467,9 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
             </section>
           )}
 
-          {show('ai') && (
-            <section>
-              <h2>AI provider</h2>
-              <p className="sub">All AI features go through one provider. Commands are always checked against a fixed allow-list before anything runs.</p>
-              {[
-                { id: 'mock', label: 'Offline (built-in)', desc: 'Rule-based commands and simple local answers. No network.', ok: true },
-                { id: 'copilot', label: 'Microsoft 365 Copilot', desc: 'Phase 2. Needs a work account, a Copilot licence and IT approval.', ok: false },
-                { id: 'azure-openai', label: 'Azure OpenAI', desc: "Phase 3. Runs in your company's Azure tenant; adds vision and circle-to-ask.", ok: false },
-              ].map((p) => (
-                <Row key={p.id} title={p.label} desc={p.desc} keywords="provider copilot azure openai">
-                  <input type="radio" name="provider" aria-label={p.label} checked={s.aiProvider === p.id} disabled={!p.ok} onChange={() => update({ aiProvider: p.id as Settings['aiProvider'] })} />
-                </Row>
-              ))}
-            </section>
-          )}
+          {show('ai') && <ChatModelSection s={s} update={update} />}
+
+          {show('personality') && <PersonalitySection s={s} update={update} voiceStatus={voiceStatus} />}
 
           {show('privacy') && (
             <section>

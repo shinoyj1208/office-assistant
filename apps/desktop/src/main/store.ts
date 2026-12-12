@@ -30,6 +30,9 @@ function mergeSettings(saved: Partial<Settings> | undefined): Settings {
   const s = { ...DEFAULT_SETTINGS, ...(saved ?? {}) } as Settings;
   s.features = { ...DEFAULT_SETTINGS.features, ...(saved?.features ?? {}) };
   s.hotkeys = { ...DEFAULT_SETTINGS.hotkeys, ...(saved?.hotkeys ?? {}) };
+  // Older versions had a single "professional" personality and an offline-only provider.
+  if (!['classic', 'friendly', 'chad'].includes(s.personality)) s.personality = 'classic';
+  if (s.aiProvider === 'mock') s.aiProvider = 'local';
   return s;
 }
 

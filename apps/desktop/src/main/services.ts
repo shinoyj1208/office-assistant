@@ -4,20 +4,22 @@ import { Notification, app, powerMonitor, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AuthService, CALENDAR_SCOPES, NeedsSignInError } from '@parley/auth';
-import { createProvider } from '@parley/ai';
+import { createProvider, getPersonality, styleOutcome, type AIProvider } from '@parley/ai';
+import { Conversation } from './conversation';
 import { CommandPipeline, NotSignedInError, formatWhen, type ExecutorDeps } from '@parley/commands';
 import { GraphClient, GraphNetworkError } from '@parley/graph';
 import { createPlatformAdapter } from '@parley/platform';
 import { WhisperEngine, cleanTranscript, durationSeconds, trimSilence } from '@parley/speech';
 import {
   BASE_VOCABULARY, WHISPER_MODELS, type AuthStatus, type ChatMessage, type CommandOutcome, type Logger, type MailItem,
-  type ModelStatus, type Settings, type TodoItem, type TranscribeMode, type TranscribeResult,
+  type AIStatus, type ModelStatus, type Settings, type TodoItem, type TranscribeMode, type TranscribeResult,
 } from '@parley/shared';
 import type { AppStore, LocalReminder } from './store';
 
 export interface ServiceEvents {
   authChanged(s: AuthStatus): void;
   modelProgress(s: ModelStatus): void;
+  aiProgress(s: AIStatus): void;
   dataChanged(what: 'todos' | 'mail' | 'results' | 'chat'): void;
   reminderFired(r: LocalReminder): void;
 }
@@ -27,6 +29,7 @@ export class Services {
   graph!: GraphClient;
   platform = createPlatformAdapter();
   pipeline: CommandPipeline;
+  conversation: Conversation;
   private whisper: WhisperEngine | null = null;
   private modelState: ModelStatus;
   private recent: CommandOutcome[] = [];
@@ -36,6 +39,7 @@ export class Services {
 
   constructor(private store: AppStore, private log: Logger, private events: ServiceEvents) {
     this.configureAuth();
+    this.conversation = new Conversation(() => this.store.settings, log, (s) => this.events.aiProgress(s));
     // Small replaced Base as the default because it's far more accurate with names and noise.
     // Move earlier installs over if they never downloaded Base.
     if (store.settings.whisperModel === 'base.en' && !this.engine().isDownloaded()) {
@@ -47,7 +51,7 @@ export class Services {
 
     const deps: ExecutorDeps = {
       settings: () => this.store.settings,
-      provider: () => createProvider(this.store.settings.aiProvider, () => this.store.settings.timeZone),
+      provider: () => this.chatProvider(),
       platform: {
         openApp: (n) => this.platform.openApp(n),
         openUrl: (u) => this.platform.openUrl(u),
@@ -83,6 +87,7 @@ export class Services {
     void this.platform.listApps(); // warm the app list
     // Load the speech model in the background so the first command isn't slow.
     this.timers.push(setTimeout(() => this.warmUpSpeech(), 3000));
+    this.timers.push(setTimeout(() => this.conversation.warmUp(), 6000));
   }
 
   private warmUpSpeech() {
@@ -341,9 +346,34 @@ export class Services {
   }
 
   clearChat() {
+    this.conversation.clearHistory();
     this.chats = [];
     this.store.saveChats([]);
     this.events.dataChanged('chat');
+  }
+
+  /**
+   * The provider the pipeline uses. Copilot and Azure OpenAI are their own providers (later
+   * phases); otherwise questions and chat go to the conversation service in the chosen personality.
+   */
+  private chatProvider(): AIProvider {
+    const s = this.store.settings;
+    if (s.aiProvider === 'copilot' || s.aiProvider === 'azure-openai') return createProvider(s.aiProvider, () => s.timeZone);
+    const base = createProvider('mock', () => this.store.settings.timeZone);
+    return {
+      ...base,
+      id: s.aiProvider === 'openai' ? 'openai' : 'local',
+      label: 'Conversation',
+      parseIntent: base.parseIntent.bind(base),
+      summarize: base.summarize.bind(base),
+      ask: async ({ prompt }) => ({ text: await this.conversation.answer(prompt) }),
+    };
+  }
+
+  /** Give a command result the personality's voice (the spoken line; the headline stays factual). */
+  styled(o: CommandOutcome): CommandOutcome {
+    const s = this.store.settings;
+    return styleOutcome(o, getPersonality(s.personality), { allowSwearing: s.allowSwearing, userName: s.userName });
   }
 
   record(outcome: CommandOutcome, utterance?: string) {
@@ -353,7 +383,7 @@ export class Services {
     }
     if (utterance) {
       const now = new Date().toISOString();
-      this.chats = [...this.chats, { role: 'user' as const, text: utterance, at: now }, { role: 'assistant' as const, text: outcome.confirmText ?? outcome.message, at: now }].slice(-200);
+      this.chats = [...this.chats, { role: 'user' as const, text: utterance, at: now }, { role: 'assistant' as const, text: outcome.speak ?? outcome.confirmText ?? outcome.message, at: now }].slice(-200);
       this.store.saveChats(this.chats);
       this.events.dataChanged('chat');
     }
@@ -361,7 +391,7 @@ export class Services {
 
   async runCommand(text: string): Promise<CommandOutcome> {
     const started = Date.now();
-    const outcome = await this.pipeline.run(text);
+    const outcome = this.styled(await this.pipeline.run(text));
     this.log.info('command', { intent: outcome.intentName ?? 'none', status: outcome.status, ms: Date.now() - started });
     this.record(outcome, text);
     return outcome;
@@ -464,6 +494,8 @@ export class Services {
       this.warmUpSpeech();
       this.events.modelProgress(this.modelState);
     }
+    if (prev.aiProvider !== next.aiProvider) this.conversation.warmUp();
+    if (prev.personality !== next.personality) this.conversation.clearHistory();
     if (prev.rememberChats !== next.rememberChats) this.store.saveChats(this.chats);
   }
 

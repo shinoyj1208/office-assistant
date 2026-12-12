@@ -20,7 +20,7 @@ export interface ProviderCapabilities {
 }
 
 export interface AIProvider {
-  id: 'mock' | 'copilot' | 'azure-openai';
+  id: 'mock' | 'local' | 'openai' | 'copilot' | 'azure-openai';
   label: string;
   capabilities: ProviderCapabilities;
   available: boolean;

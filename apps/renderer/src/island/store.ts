@@ -12,6 +12,8 @@ interface Listening {
   mode: HotkeyFeature;
   locked: boolean;
   handsFree: boolean;
+  /** Listening for a reply right after Parley answered (no key was pressed). */
+  followUp?: boolean;
 }
 
 interface IslandState {
@@ -78,6 +80,13 @@ export function showOutcome(o: CommandOutcome, opts: { speakIt?: boolean } = {})
   const text = o.status === 'needs_confirm' ? `Please confirm. ${o.confirmText ?? ''}` : o.speak ?? o.message;
   if (opts.speakIt && s?.speakReplies && text) {
     void speak(text, s).then(() => {
+      const now = get();
+      if (now.view !== view || now.outcome?.id !== o.id) return; // something else happened meanwhile
+      // Conversation: after answering a spoken question, listen for a reply without a key press.
+      if (s.followUp && o.intentName === 'ask' && o.status === 'done') {
+        void startListening('assistant', true, true);
+        return;
+      }
       if (s.autoCloseAfterAnswer && view === 'result') scheduleDismiss(2500);
     });
     if (view !== 'result' || !s.autoCloseAfterAnswer) scheduleDismiss(o.lines?.length ? 20000 : 9000);
@@ -133,13 +142,13 @@ export async function undoOutcome() {
 
 // ---------------- voice ----------------
 
-async function startListening(mode: HotkeyFeature, handsFree = false) {
+async function startListening(mode: HotkeyFeature, handsFree = false, followUp = false) {
   clearTimers();
   if (isSpeaking()) stopSpeaking(); // interrupt by talking
   if (recorder.active) recorder.cancel();
   const v = get().view;
   returnView = v === 'control' || v === 'hub' ? v : 'idle';
-  put({ view: 'listening', listening: { mode, locked: false, handsFree }, level: 0, outcome: null, notice: null });
+  put({ view: 'listening', listening: { mode, locked: false, handsFree, followUp }, level: 0, outcome: null, notice: null });
   try {
     const s = get().settings;
     recorder.keepReadyMs = s?.keepMicReady === false ? 0 : 90_000;
@@ -179,7 +188,7 @@ function startVad() {
       quietSince = now;
     }
     const heard = speechMs >= 250; // ignore clicks and coughs
-    if (!heard && now - startedAt > 7000) {
+    if (!heard && now - startedAt > (get().listening?.followUp ? 5000 : 7000)) {
       window.clearInterval(vadTimer);
       cancelListening();
     } else if (heard && now - quietSince > silenceMs) {

@@ -70,12 +70,12 @@ function registerIpc() {
   handle('auth:signOut', () => services.signOut());
   handle('command:run', async (_e, text) => services.runCommand(String(text).slice(0, 1000)));
   handle('command:confirm', async (_e, id, accept) => {
-    const o = await services.pipeline.confirm(id, accept);
+    const o = services.styled(await services.pipeline.confirm(id, accept));
     services.record(o);
     return o;
   });
   handle('command:undo', async (_e, id) => {
-    const o = await services.pipeline.undo(id);
+    const o = services.styled(await services.pipeline.undo(id));
     services.record(o);
     return o;
   });
@@ -107,6 +107,10 @@ function registerIpc() {
   });
   handle('speech:modelStatus', () => services.modelStatus());
   handle('speech:downloadModel', () => services.downloadModel());
+  handle('ai:status', () => services.conversation.status());
+  handle('ai:downloadLocal', () => services.conversation.downloadLocal());
+  handle('ai:setApiKey', (_e, key) => services.conversation.setApiKey(String(key ?? '').slice(0, 500)));
+  handle('ai:test', () => services.conversation.test());
   handle('voice:status', () => voice.status());
   handle('voice:download', () => voice.download());
   handle('voice:speak', (e, text, opts) => {
@@ -191,6 +195,7 @@ app.whenReady().then(() => {
       buildTrayMenu();
     },
     modelProgress: (s) => windows.broadcast('model:progress', s),
+    aiProgress: (s) => windows.broadcast('ai:progress', s),
     dataChanged: (what) => windows.broadcast('data:changed', { what }),
     reminderFired: () => windows.broadcast('data:changed', { what: 'todos' }),
   });
