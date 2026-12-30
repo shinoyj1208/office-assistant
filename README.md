@@ -1,25 +1,76 @@
-# Parley (working name): Office Voice Assistant, Windows MVP
+# Parley: Office Voice Assistant for Windows
 
-A voice-first desktop assistant built from *Office Voice Assistant — Project Documentation v0.1*.
-A small island sits at the top centre of the screen. Hold a key and talk to dictate into any app,
-give commands (open apps and sites, reminders, to-dos), and work with Outlook mail through Microsoft Graph.
+A voice-first desktop assistant. A small island sits at the top centre of the screen: hold a key and talk to dictate
+into any app, give commands (open apps and sites, set reminders, manage to-dos), chat, and work with Outlook mail
+through Microsoft Graph. Speech recognition always runs on your computer.
 
-"Parley" and the speech-bubble mascot "Pip" are placeholders made for this project. Check the
-name for trademarks before any external use (Section 18).
+Built with Electron, React and TypeScript in a pnpm monorepo, from *Office Voice Assistant: Project Documentation v0.1*
+(section numbers below refer to it). "Parley" and the mascot "Pip" are working names; check them for trademarks before
+any external use.
+
+| Island hub | Control Centre |
+|---|---|
+| ![Island hub](docs/screenshots/02-island-hub.png) | ![Control Centre, Today](docs/screenshots/04-cc-today.png) |
+
+**Contents:** [Status](#project-status) · [Quick start](#quick-start) · [Voice](#speech-model-and-voices) ·
+[Personalities](#personalities-and-conversation) · [Shortcuts](#default-shortcuts) · [Commands](#example-commands) ·
+[Privacy](#privacy) · [Code map](#how-the-spec-maps-to-the-code)
+
+## Project status
+
+Version 0.1.0, a working MVP for Windows. Last updated 30 December 2026.
+
+### Done
+
+| Area | What works |
+|---|---|
+| Island and Control Centre | Hub, voice states, Today / To-do / Mail / Chat / Apps / Power tabs, tray menu |
+| Dictation | Hold or lock, local Whisper, pastes at the cursor and restores the clipboard |
+| Commands | Rule parser, schema validation, allow-list, risk tiers, confirmation and undo |
+| Command understanding by a model | Tool calling through an online (OpenAI-compatible) service for phrasings the rules don't know |
+| Reminders and to-dos | Local, or synced with Microsoft To Do; offline queue; notifications |
+| Mail | List, search and summarise unread mail, create reply drafts |
+| Conversation | Three personalities, local Gemma 3 or an online service, replies streamed sentence by sentence |
+| Voices | Kokoro and Supertonic (local), OpenAI-compatible and ElevenLabs (online), Windows voices as fallback |
+| Settings | Searchable settings, onboarding, encrypted API keys, delete all data |
+| Packaging | Unsigned NSIS installer |
+
+### Pending
+
+- [ ] Sending mail by voice: in the schema but switched off, so Parley only creates drafts
+- [ ] Calendar voice commands: the Graph client can create events, but no command uses it
+- [ ] Microsoft 365 Copilot provider (Phase 2) and the dedicated Azure OpenAI provider (Phase 3): placeholders only
+- [ ] Circle-to-ask overlay (Phase 3), clipboard history and shelf
+- [ ] Code signing, auto-update and MDM packaging (Phase 4)
+- [ ] CI, Playwright end-to-end tests and the manual test checklist (Section 15)
+- [ ] macOS: a small adapter exists, but there is no onboarding for Accessibility and Input Monitoring
+
+### Known issues
+
+- **Delete all data** doesn't remove saved API keys (chat, OpenAI voice, ElevenLabs). Remove each one with its own
+  **Remove** button in Settings first.
+- Builds are unsigned, so SmartScreen warns on first run.
 
 ## Quick start
+
+You need Windows 10 or 11, Node.js (developed on 24) and pnpm 10.
 
 > Keep the project in a short folder such as `C:\dev\office-assistant`. Electron cannot load its
 > own files from paths longer than 260 characters, and the NSIS installer step fails the same way.
 
 ```powershell
 pnpm install
-pnpm test          # 53 unit/integration tests (parser regression suite, pipeline, Graph client, cleanup, logger)
-pnpm typecheck
 pnpm dev           # run with hot reload
-pnpm dist          # build the Windows installer: apps/desktop/release/Parley Setup 0.1.0.exe
-pnpm dist:dir      # portable build only: apps/desktop/release/win-unpacked/Parley.exe
 ```
+
+| Command | What it does |
+|---|---|
+| `pnpm test` | Unit and integration tests (107) |
+| `pnpm typecheck` | TypeScript check across the monorepo |
+| `pnpm build` | Production build into `apps/desktop/out` |
+| `pnpm start` | Run the production build |
+| `pnpm dist` | Windows installer: `apps/desktop/release/Parley Setup 0.1.0.exe` |
+| `pnpm dist:dir` | Unpacked build: `apps/desktop/release/win-unpacked/Parley.exe` |
 
 If `node_modules/electron/dist/electron.exe` is missing after install, run `node node_modules/electron/install.js`.
 
@@ -35,7 +86,7 @@ If `node_modules/electron/dist/electron.exe` is missing after install, run `node
 
 Without a client ID the app still works: to-dos and reminders are kept on this computer, and mail is unavailable.
 
-### Speech model and natural voice
+### Speech model and voices
 
 Settings > Get started has two downloads. Each runs once, into the app data folder, and then works offline:
 
@@ -47,9 +98,16 @@ Settings > Get started has two downloads. Each runs once, into the app data fold
   | Small (English) | ~510 MB | Default (about 3 s); better with names, accents and background noise |
   | Large Turbo | ~1.1 GB | Best with strong accents; about 8 s per command |
 
-- **Natural voice (Kokoro-82M, Apache 2.0, ~330 MB).** Replies are spoken by a neural voice that runs on this computer
-  instead of the Windows David/Zira voices. Nine English voices, adjustable speed. Until it's downloaded, or if it fails,
-  Parley falls back to the Windows voice.
+- **Natural voice.** Replies are spoken by a neural voice that runs on this computer. Until it's downloaded, or if it
+  fails, Parley uses the Windows voice.
+
+Settings > Voice & listening > **Voice type** chooses what speaks:
+
+| Voice type | Options | Notes |
+|---|---|---|
+| Natural, on this computer (default) | **Kokoro** (~330 MB, 9 voices) or **Supertonic** (~260 MB, 10 voices) | Kokoro is quicker; Supertonic is livelier. Adjustable speed |
+| Online | **OpenAI-compatible** speech server or **ElevenLabs** | Needs internet and usually a paid API key. Falls back to the local voice if the service doesn't answer |
+| Windows | Installed Windows voices | No download |
 
 ### Personalities and conversation
 
@@ -61,6 +119,16 @@ command. Each personality comes with a matching natural voice (you can change it
 | Classic | Polite, attentive, apologises when something goes wrong | Emma (British) |
 | Friendly | Warm, upbeat, casual | Heart (American) |
 | Chad | Cocky gym-bro best friend: swears, roasts you, still gets it done. **Allow swearing** off gives a clean version | Fenrir (American, deep) |
+
+**Streaming and a more human voice.** Spoken answers start while the chat model is still writing them: each
+sentence is spoken as soon as it's complete, and the island shows the reply as it's being written. A long first
+sentence starts at its first clause break, so speech begins sooner. Pauses follow the punctuation (longer after a
+question than after a comma). The silence the voice model leaves around each clip is trimmed and the edges are faded,
+so pieces join without clicks or uneven gaps. Text is read the way people say it ("e.g." is read as "for example", "40%" as "40 percent",
+dashes and asides become pauses), and the chat model is asked to talk rather than write: contractions, a short
+first sentence, natural reactions. When an answer takes more than about a second, Parley says something short in
+its personality ("Hmm, let me think") instead of going silent. Turn this off with Settings > Voice & listening >
+**Thinking out loud**. With the Windows voice, replies are still spoken once they're complete.
 
 Facts are never changed by a personality: times, names and what was done are always stated plainly, and the
 card headline stays factual. **Keep the conversation going** (on by default) makes Parley listen again after it
@@ -76,6 +144,14 @@ Open conversation needs a chat model (Settings > **AI provider**):
   With an online service, what you say in chat is sent there. If it's unreachable, Parley falls back to the local model.
 
 Time, date, arithmetic and "help" are always answered exactly by the built-in logic, never by a model.
+
+**Understanding commands.** Built-in rules handle the common phrasings instantly. With an online service, anything the
+rules don't recognise ("ping me after lunch to call Priya", "what's still on my list?") goes to the model as a
+*tool call*: the model can only pick one of the allowed commands and fill its fields, and the result goes through
+the same schema validation, allow-list and confirmation as a rule match. Reminders resolved to a past time are refused.
+Mail summaries are also written by the model. The service needs tool-calling support (OpenAI, Groq, OpenRouter and most
+Ollama models have it); if it refuses tools, Parley stops asking it until the server or model changes. The local Gemma
+model is too small for this, so in local mode unrecognised phrasings are treated as chat.
 
 ### Getting the best recognition
 
@@ -110,6 +186,14 @@ You can change shortcuts, turn them off, or pause them all (Settings > Shortcuts
 - "Draft a reply to the last email from Priya saying I will review it tomorrow": creates an Outlook **draft**. It is never sent.
 - "What is 12 times 7?" / "What time is it?": answered by the offline provider.
 
+## Privacy
+
+- **Audio** is transcribed on this computer and then discarded.
+- **Online chat** (only if you set it up) sends what you say to that service, plus the preview text of emails you ask Parley to summarise.
+- **Online voice** (only if you choose it) sends the text of each spoken reply to that service.
+- **API keys and sign-in tokens** are encrypted with Windows (safeStorage). Mail content and transcripts are never logged.
+- **Chat history** is kept until you quit, or for 30 days if you turn on **Remember chats**.
+
 ## How the spec maps to the code
 
 ```
@@ -123,7 +207,8 @@ office-assistant/
   packages/graph     Graph client: mail, To Do, calendar; 401 refresh, 429 Retry-After, offline errors
   packages/auth      MSAL public client (PKCE, system browser), cache encrypted with safeStorage
   packages/platform  Windows adapter (Start-menu app lookup, https-only URLs, clipboard paste + restore, power) + small macOS adapter
-  packages/speech    Whisper engine (vocabulary prompt, long-audio chunking), Kokoro voice engine, silence trimming, transcript cleanup
+  packages/speech    Whisper engine (vocabulary prompt, long-audio chunking), Kokoro and Supertonic voices, online voices,
+                     silence trimming, transcript cleanup
 ```
 
 | Spec section | Where |
@@ -148,11 +233,3 @@ office-assistant/
 - **Paste simulation.** Uses `uiohook-napi`'s `keyTap` (already needed for hotkeys) instead of adding nut-js.
 - **Extra intents.** `list_todos`, `complete_todo` and `search_mail` were added because Sections 4.4 and 4.5 need them.
 - **Calendar.** The Graph client supports events, but no voice intent uses them yet. The feature is off by default.
-
-## Not built yet (later phases)
-
-- Copilot Chat provider (Phase 2) and Azure OpenAI provider (Phase 3): placeholders only.
-- Circle-to-ask overlay (Phase 3), clipboard history and shelf.
-- Code signing, auto-update and MDM packaging (Phase 4). Builds are unsigned, so SmartScreen will warn on first run.
-- Playwright end-to-end tests and the per-OS manual checklist (Section 15).
-- Full macOS onboarding for Accessibility and Input Monitoring.
