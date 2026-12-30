@@ -233,3 +233,8 @@ office-assistant/
 - **Paste simulation.** Uses `uiohook-napi`'s `keyTap` (already needed for hotkeys) instead of adding nut-js.
 - **Extra intents.** `list_todos`, `complete_todo` and `search_mail` were added because Sections 4.4 and 4.5 need them.
 - **Calendar.** The Graph client supports events, but no voice intent uses them yet. The feature is off by default.
+
+## License
+
+[MIT](LICENSE). The speech, voice and chat models are downloaded separately and have their own licences: for example,
+Kokoro is Apache 2.0, Supertonic is OpenRAIL, and Gemma is covered by Google's Gemma terms.

@@ -1,6 +1,7 @@
 {
   "name": "office-assistant",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "description": "Parley (working name): voice-first desktop assistant. Monorepo root.",
   "scripts": {
