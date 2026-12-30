@@ -557,6 +557,7 @@ export class Services {
 
   async deleteAllData() {
     await this.auth.signOut().catch(() => {});
+    this.conversation.clearHistory();
     this.recent = [];
     this.chats = [];
     this.store.clearAll();

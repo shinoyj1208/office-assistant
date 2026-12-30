@@ -139,10 +139,15 @@ function registerIpc() {
   handle('chat:history', () => services.chatHistory());
   handle('chat:clear', () => services.clearChat());
   handle('data:deleteAll', async () => {
+    // Keys first: if one can't be removed, stop before anything else is wiped.
+    services.conversation.setApiKey('');
+    voice.clearOnlineKeys();
     await services.deleteAllData();
     log.info('data.deletedAll');
     windows.broadcast('settings:changed', store.settings);
     windows.broadcast('auth:changed', await services.authStatus());
+    windows.broadcast('ai:progress', services.conversation.status());
+    windows.broadcast('voice:progress', voice.status());
     windows.broadcast('data:changed', { what: 'todos' });
     windows.broadcast('data:changed', { what: 'chat' });
   });

@@ -439,7 +439,7 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
               <Row title="Chat history" desc="Delete all past questions and answers.">
                 <button className="btn small" onClick={() => void api.invoke('chat:clear')}>Clear history</button>
               </Row>
-              <Row title="Delete all data" desc="Signs you out and removes settings, local to-dos, reminders and chat history from this computer. The speech model is kept." keywords="reset erase">
+              <Row title="Delete all data" desc="Signs you out and removes settings, saved API keys, local to-dos, reminders and chat history from this computer. Downloaded models are kept." keywords="reset erase">
                 {confirmDelete ? (
                   <div className="row-gap">
                     <button className="btn small" onClick={() => setConfirmDelete(false)}>Cancel</button>

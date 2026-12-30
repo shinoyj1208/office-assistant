@@ -168,6 +168,11 @@ export class VoiceService {
     return this.status();
   }
 
+  /** Remove the saved keys of every online voice service. */
+  clearOnlineKeys() {
+    for (const p of ['openai', 'elevenlabs'] as const) this.setOnlineKey(p, '');
+  }
+
   /** Speak a short line with the online voice (without playing it) and report how long the first audio took. */
   async testOnline(): Promise<{ ok: boolean; error?: string; ms?: number }> {
     const started = Date.now();

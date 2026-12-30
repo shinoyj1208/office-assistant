@@ -47,8 +47,6 @@ Version 0.1.0, a working MVP for Windows. Last updated 30 December 2026.
 
 ### Known issues
 
-- **Delete all data** doesn't remove saved API keys (chat, OpenAI voice, ElevenLabs). Remove each one with its own
-  **Remove** button in Settings first.
 - Builds are unsigned, so SmartScreen warns on first run.
 
 ## Quick start
@@ -192,6 +190,8 @@ You can change shortcuts, turn them off, or pause them all (Settings > Shortcuts
 - **Online chat** (only if you set it up) sends what you say to that service, plus the preview text of emails you ask Parley to summarise.
 - **Online voice** (only if you choose it) sends the text of each spoken reply to that service.
 - **API keys and sign-in tokens** are encrypted with Windows (safeStorage). Mail content and transcripts are never logged.
+- **Delete all data** (Settings > Privacy & data) signs you out and removes settings, saved API keys, local to-dos,
+  reminders and chat history. Downloaded models are kept.
 - **Chat history** is kept until you quit, or for 30 days if you turn on **Remember chats**.
 
 ## How the spec maps to the code
