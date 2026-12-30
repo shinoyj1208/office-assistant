@@ -14,6 +14,10 @@ export interface Personality {
   cleanSample?: string;
   voice: string;
   speed: number;
+  /** Matching voices in the other voice engines. */
+  voices: { supertonic: string; openai: string; elevenlabs: string };
+  /** How an online voice should speak (sent to OpenAI's gpt-4o-mini-tts as instructions). */
+  style: string;
   /** Instructions for the chat model. `{name}` is replaced with the user's name or "the user". */
   prompt: string;
   cleanPrompt?: string;
@@ -51,6 +55,8 @@ interface Lines {
   offline: string[];
   /** Hub greeting, with {name}. */
   greet: string[];
+  /** Said while a slow answer is being worked out, so the silence doesn't feel dead. */
+  thinking: string[];
 }
 
 const CLASSIC: Personality = {
@@ -60,6 +66,8 @@ const CLASSIC: Personality = {
   sample: "Good afternoon. I've added that to your to-do list. Is there anything else I can do for you?",
   voice: 'bf_emma',
   speed: 1,
+  voices: { supertonic: 'st:F1', openai: 'sage', elevenlabs: '21m00Tcm4TlvDq8ikWAM' },
+  style: 'Voice: a gracious, polished personal assistant with a soft British accent. Tone: calm, warm and attentive, gently apologetic when something went wrong. Pace: unhurried but efficient, with natural pauses.',
   prompt:
     "You are Parley, {name}'s personal assistant on their Windows PC. You are polite, gracious and attentive, like a " +
     'first-class personal secretary. You are eager to help, you apologise sincerely when something goes wrong, and ' +
@@ -84,6 +92,7 @@ const CLASSIC: Personality = {
       "My apologies, I can only answer simple questions until the chat model is downloaded. You'll find it in Settings, under Personality.",
     ],
     greet: ['Good {daypart}, {name}. How may I help?', 'At your service, {name}.'],
+    thinking: ['One moment.', 'Let me see.', 'Just a moment.', 'Let me check.'],
   },
   examples: [
     ["I'm so tired today.", "I'm sorry to hear that. Perhaps a short break and a glass of water would help, and I'll keep an eye on things in the meantime."],
@@ -98,6 +107,8 @@ const FRIENDLY: Personality = {
   sample: "Hey! Done, that's on your to-do list. Anything else I can help with?",
   voice: 'af_heart',
   speed: 1.05,
+  voices: { supertonic: 'st:F2', openai: 'coral', elevenlabs: 'EXAVITQu4vr4xnSDxsL' },
+  style: 'Voice: a friendly, upbeat colleague. Tone: warm, cheerful and casual, smiling while talking. Pace: lively and natural, like chatting with a friend.',
   prompt:
     "You are Parley, {name}'s personal assistant on their Windows PC. You are warm, upbeat and casual, like a " +
     'friendly colleague who is great at their job. You use light humour, you are encouraging, and you keep things ' +
@@ -120,6 +131,7 @@ const FRIENDLY: Personality = {
     ],
     offline: ["I can only do the basics until the chat model is downloaded. Grab it in Settings, under Personality!"],
     greet: ['Hey {name}! What are we doing?', 'Hi {name}, what can I do?'],
+    thinking: ['Hmm, let me think.', 'Ooh, okay, one sec.', 'Okay, let me see.', 'Good question, one sec.'],
   },
   examples: [
     ["I'm so tired today.", "Oof, one of those days! Grab a coffee and stretch for a minute, you've totally got this."],
@@ -135,6 +147,8 @@ const CHAD: Personality = {
   cleanSample: 'Boom. Added it to your list, legend. Now stop staring at the screen and go crush it.',
   voice: 'am_fenrir',
   speed: 1.08,
+  voices: { supertonic: 'st:M1', openai: 'ash', elevenlabs: 'pNInz6obpgDQGcFmaJgB' },
+  style: 'Voice: a cocky, loud, confident gym bro who is your hype-man best friend. Tone: brash, teasing and amused, with swagger; lean into emphasis and the occasional laugh. Pace: quick and punchy.',
   prompt:
     "You are Parley in Chad mode: {name}'s cocky, hilarious, brutally honest best friend who lives on their PC. " +
     'You talk like a confident gym bro, swear casually (fuck, shit, damn, hell), roast {name} playfully and hype ' +
@@ -162,6 +176,7 @@ const CHAD: Personality = {
     ],
     offline: ["Bro, my big brain isn't downloaded yet. Go to Settings, Personality, and fix that shit."],
     greet: ["Yo {name}, what's the move?", "What's good, {name}?", "Let's get after it, {name}."],
+    thinking: ['Hold up.', 'Gimme a sec, bro.', 'Okay okay, lemme think.', 'Ooh, hang on.'],
   },
   examples: [
     ["I'm so tired today.", 'Tired? Bro, you slept like a damn baby and now you\'re whining? Chug some water, get your ass up, and let\'s crush this shit.'],
@@ -217,23 +232,48 @@ export function systemPrompt(p: Personality, o: StyleOptions & { now?: string })
   return (
     base +
     ' Your replies are spoken aloud by a text-to-speech voice, so answer in one to three short sentences, in plain ' +
-    'spoken English: no lists, no markdown, no emojis, no stage directions. If you are asked to do something on the ' +
+    'spoken English: no lists, no markdown, no emojis, no stage directions. Sound like a person talking, not ' +
+    'writing: use contractions, keep the first sentence short, vary sentence length, and react naturally first ' +
+    '("Oh, nice.", "Hmm, good question.") when it fits. If you are asked to do something on the ' +
     'computer that you cannot do, say so briefly and suggest a command such as "remind me to..." or "open...". ' +
     'If you are not sure about a fact, say you are not sure instead of guessing.' +
     (o.now ? ` It is currently ${o.now}.` : '')
   );
 }
 
-/** Mix the personality's openers and sign-offs into a reply from the local model. */
-export function spiceReply(reply: string, p: Personality, o: StyleOptions): string {
-  if (!p.spice || !reply) return reply;
+/** The personality's voice for a local model ('kokoro' or 'supertonic'). */
+export function personaVoice(p: Personality, model: 'kokoro' | 'supertonic'): string {
+  return model === 'supertonic' ? p.voices.supertonic : p.voice;
+}
+
+/**
+ * Pick the personality's opener and sign-off for one reply from the local model (each may be
+ * empty). Chosen up front so a streamed reply can start with the opener.
+ */
+export function spiceParts(p: Personality, o: StyleOptions): { start: string; end: string } {
+  if (!p.spice) return { start: '', end: '' };
   const r = o.random ?? Math.random;
   const start = o.allowSwearing ? p.spice.start : p.spice.cleanStart ?? [];
   const end = o.allowSwearing ? p.spice.end : p.spice.cleanEnd ?? [];
+  return {
+    start: start.length && r() > 0.45 ? pick(start, r) : '',
+    end: end.length && r() > 0.65 ? pick(end, r) : '',
+  };
+}
+
+/** Mix the personality's openers and sign-offs into a reply from the local model. */
+export function spiceReply(reply: string, p: Personality, o: StyleOptions): string {
+  if (!p.spice || !reply) return reply;
+  const { start, end } = spiceParts(p, o);
   let out = reply.trim();
-  if (start.length && r() > 0.45) out = `${pick(start, r)} ${out}`;
-  if (end.length && r() > 0.65 && out.length < 220) out = `${out.replace(/[.!?]*$/, (m) => m || '.')} ${pick(end, r)}`;
+  if (start) out = `${start} ${out}`;
+  if (end && out.length < 220) out = `${out.replace(/[.!?]*$/, (m) => m || '.')} ${end}`;
   return out;
+}
+
+/** A short "thinking" filler in the personality's voice. */
+export function thinkingLine(p: Personality, o: StyleOptions): string {
+  return pick(linesFor(p, o).thinking, o.random ?? Math.random);
 }
 
 /** The example exchanges for the chat model, as alternating user/assistant messages. */

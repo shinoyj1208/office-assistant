@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { REPLY_SPEED_MS, type AuthStatus, type CommandOutcome, type HotkeyEvent, type HotkeyFeature, type ModelStatus, type Settings } from '@parley/shared';
 import { api } from '../api';
 import { Recorder } from '../audio/recorder';
-import { isSpeaking, speak, stopSpeaking } from '../audio/tts';
+import { isSpeaking, playStream, speak, stopSpeaking } from '../audio/tts';
 
 export type View = 'idle' | 'hub' | 'control' | 'listening' | 'thinking' | 'result' | 'confirm' | 'error';
 export type ControlTab = 'today' | 'todo' | 'mail' | 'chat' | 'apps' | 'power';
@@ -24,6 +24,8 @@ interface IslandState {
   outcome: CommandOutcome | null;
   notice: string | null;
   thinkingLabel: string;
+  /** A chat answer while it's being written (shown live in the thinking card). */
+  partial: string | null;
   settings: Settings | null;
   auth: AuthStatus | null;
   model: ModelStatus | null;
@@ -39,6 +41,7 @@ export const useIsland = create<IslandState>((set) => ({
   outcome: null,
   notice: null,
   thinkingLabel: 'Working…',
+  partial: null,
   settings: null,
   auth: null,
   model: null,
@@ -55,6 +58,23 @@ let vadTimer: number | undefined;
 /** The view to go back to after a voice interaction. */
 let returnView: View = 'idle';
 
+/** Playback of streamed replies, by voice job id: resolves false if the voice failed. */
+const streamed = new Map<string, Promise<boolean>>();
+
+// A reply being written in the main process: play its voice job and show the text so far.
+api.on('reply:stream', (r) => {
+  const st = get();
+  if (st.view === 'listening') {
+    if (r.voiceId) void api.invoke('voice:stop', r.voiceId); // you're already talking again
+    return;
+  }
+  if (r.voiceId && !streamed.has(r.voiceId)) {
+    streamed.clear();
+    streamed.set(r.voiceId, playStream(r.voiceId));
+  }
+  if (r.text && st.view === 'thinking') put({ partial: r.text });
+});
+
 function clearTimers() {
   window.clearTimeout(dismissTimer);
   window.clearInterval(vadTimer);
@@ -62,7 +82,7 @@ function clearTimers() {
 
 export function goIdle() {
   clearTimers();
-  put({ view: 'idle', outcome: null, notice: null, listening: null });
+  put({ view: 'idle', outcome: null, notice: null, listening: null, partial: null });
   void api.invoke('island:focus', false);
 }
 
@@ -75,11 +95,15 @@ export function openView(view: 'hub' | 'control', tab?: ControlTab) {
 export function showOutcome(o: CommandOutcome, opts: { speakIt?: boolean } = {}) {
   clearTimers();
   const view: View = o.status === 'needs_confirm' ? 'confirm' : o.status === 'error' ? 'error' : 'result';
-  put({ view, outcome: o, notice: null, listening: null });
+  put({ view, outcome: o, notice: null, listening: null, partial: null });
   const s = get().settings;
   const text = o.status === 'needs_confirm' ? `Please confirm. ${o.confirmText ?? ''}` : o.speak ?? o.message;
   if (opts.speakIt && s?.speakReplies && text) {
-    void speak(text, s).then(() => {
+    // Already spoken (or still being spoken) by a streamed voice job: wait for it instead. If that
+    // voice failed, say it with the Windows voice.
+    const job = o.voiceId ? streamed.get(o.voiceId) : undefined;
+    const playback = o.voiceId ? (job ?? Promise.resolve(true)).then((ok) => (ok ? undefined : speak(text, s))) : speak(text, s);
+    void playback.then(() => {
       const now = get();
       if (now.view !== view || now.outcome?.id !== o.id) return; // something else happened meanwhile
       // Conversation: after answering a spoken question, listen for a reply without a key press.
@@ -117,7 +141,7 @@ export async function runTyped(text: string, opts: { speakIt?: boolean } = {}) {
   const t = text.trim();
   if (!t) return;
   returnView = get().view === 'control' ? 'control' : 'idle';
-  put({ view: 'thinking', thinkingLabel: 'Working…' });
+  put({ view: 'thinking', thinkingLabel: 'Working…', partial: null });
   try {
     const o = await api.invoke('command:run', t, 'typed');
     showOutcome(o, opts);
@@ -214,7 +238,7 @@ export async function finishListening() {
   window.clearInterval(vadTimer);
   const l = get().listening;
   if (!l || !recorder.active) return;
-  put({ listening: null, view: 'thinking', thinkingLabel: l.mode === 'dictation' ? 'Transcribing…' : 'Thinking…' });
+  put({ listening: null, view: 'thinking', thinkingLabel: l.mode === 'dictation' ? 'Transcribing…' : 'Thinking…', partial: null });
   // Hands-free stops after a silence, so no tail is needed; a key release keeps a short tail.
   const audio = await recorder.stop(l.handsFree ? 0 : 300);
   if (l.mode === 'dictation') await api.invoke('island:focus', false);

@@ -20,14 +20,76 @@ export interface VoiceEngineOptions {
   onProgress?: (fraction: number) => void;
 }
 
-/** Small fixes so the voice reads app text naturally. */
+/** Small fixes so the voice reads text the way a person would say it. */
 export function prepareForSpeech(text: string): string {
   return text
+    .replace(/https?:\/\/\S+/g, 'the link')
     .replace(/\b(\d{1,2}):00(?=\s*[AaPp]\.?\s?[Mm]\b)/g, '$1') // 4:00 PM -> 4 PM
     .replace(/\bto-do\b/gi, 'to do')
     .replace(/\be-?mails?\b/gi, (m) => m.toLowerCase().replace('-', ''))
     .replace(/\bURL\b/g, 'link')
-    .replace(/https?:\/\/\S+/g, 'the link');
+    .replace(/\be\.g\.,?/gi, 'for example,')
+    .replace(/\bi\.e\.,?/gi, 'that is,')
+    .replace(/,?\s*\betc\.(?=\s|$)/gi, ', and so on.')
+    .replace(/\s+vs\.?\s+/gi, ' versus ')
+    .replace(/\bapprox\.\s*/gi, 'about ')
+    .replace(/~\s?(?=\d)/g, 'about ')
+    .replace(/(\d)\s?%/g, '$1 percent')
+    .replace(/\s&\s/g, ' and ')
+    .replace(/\bOK\b/g, 'okay')
+    .replace(/\s*(?:—|–|\s-\s)\s*/g, ', ') // a dash is a short pause
+    .replace(/\.{3,}|…/g, '... ') // a trailing-off pause, kept for the voice
+    .replace(/\s*\(([^)]{1,60})\)/g, ', $1,') // a short aside is said with pauses around it
+    .replace(/,\s*([.!?])/g, '$1')
+    .replace(/,\s*,/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * How long to pause after a piece of speech, in seconds, from how it ends. People pause longer
+ * after a question than after a comma; a fixed gap is one of the things that sounds robotic.
+ */
+export function pauseAfter(piece: string): number {
+  const t = piece.trim();
+  if (/\?["')]*$/.test(t)) return 0.34;
+  if (/!["')]*$/.test(t)) return 0.28;
+  if (/(\.\.\.|…)$/.test(t)) return 0.4;
+  if (/[.]["')]*$/.test(t)) return 0.24;
+  if (/[:;]$/.test(t)) return 0.18;
+  if (/,$/.test(t)) return 0.1;
+  return 0.06; // a clause cut mid-sentence: keep it flowing
+}
+
+/**
+ * Trim the silence a voice model leaves before and after a clip (it varies from clip to clip),
+ * keeping a little breathing room, and fade the edges so pieces don't click when they're joined.
+ * Pauses between pieces are then set by `pauseAfter`, so they sound deliberate and even.
+ */
+export function tidyEdges(samples: Float32Array, sampleRate: number, opts: { leadMs?: number; tailMs?: number; fadeMs?: number } = {}): Float32Array {
+  const win = Math.max(1, Math.round(sampleRate * 0.01));
+  const th = 0.006;
+  const loud = (i: number) => {
+    let sum = 0;
+    const end = Math.min(samples.length, i + win);
+    for (let k = i; k < end; k++) sum += samples[k] * samples[k];
+    return Math.sqrt(sum / Math.max(1, end - i)) > th;
+  };
+  let first = -1;
+  for (let i = 0; i < samples.length; i += win) if (loud(i)) { first = i; break; }
+  if (first < 0) return samples; // all quiet: leave it alone
+  let last = samples.length;
+  for (let i = Math.floor((samples.length - 1) / win) * win; i >= 0; i -= win) if (loud(i)) { last = Math.min(samples.length, i + win); break; }
+  const lead = Math.round((sampleRate * (opts.leadMs ?? 25)) / 1000);
+  const tail = Math.round((sampleRate * (opts.tailMs ?? 90)) / 1000); // soft endings ("...s", "...th") trail off
+  const out = samples.slice(Math.max(0, first - lead), Math.min(samples.length, last + tail));
+  const fade = Math.min(Math.floor(out.length / 4), Math.round((sampleRate * (opts.fadeMs ?? 8)) / 1000));
+  for (let i = 0; i < fade; i++) {
+    const g = i / fade;
+    out[i] *= g;
+    out[out.length - 1 - i] *= g;
+  }
+  return out;
 }
 
 /** Split a reply into sentence-sized pieces so playback can start after the first one. */

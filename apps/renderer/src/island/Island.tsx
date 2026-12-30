@@ -119,7 +119,19 @@ function Listening() {
 function Thinking() {
   const label = useIsland((s) => s.thinkingLabel);
   const model = useIsland((s) => s.model);
+  const partial = useIsland((s) => s.partial);
   const pct = model?.downloading ? ` ${Math.round(model.progress * 100)}%` : '';
+  if (partial) {
+    // The answer as it's being written (and spoken).
+    return (
+      <div className="card result streaming" role="status" aria-live="polite" aria-busy="true">
+        <div className="result-head">
+          <Mascot mood="happy" size={24} />
+          <div className="result-msg">{partial}<span className="caret" aria-hidden /></div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="card pill thinking" role="status" aria-live="polite">
       <Mascot mood="thinking" size={22} />

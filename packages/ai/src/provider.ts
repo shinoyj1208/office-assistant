@@ -5,12 +5,22 @@ export interface Message {
   text: string;
 }
 
+/** A function a tool-calling model may call (OpenAI "function" tool shape). */
+export interface ToolSpec {
+  name: string;
+  description: string;
+  /** JSON Schema for the arguments. */
+  parameters: Record<string, unknown>;
+}
+
 export interface IntentContext {
   now: Date;
   timeZone: string;
   userName?: string;
   /** Names of the intents currently on the allow-list. */
   allowedIntents: string[];
+  /** The allowed intents as tools, for providers that can call tools. */
+  tools?: ToolSpec[];
 }
 
 export interface ProviderCapabilities {
@@ -24,7 +34,8 @@ export interface AIProvider {
   label: string;
   capabilities: ProviderCapabilities;
   available: boolean;
-  ask(req: { prompt: string; history?: Message[] }): Promise<{ text: string }>;
+  /** `onSentence`, if given, receives each spoken sentence as soon as it's ready (streaming). */
+  ask(req: { prompt: string; history?: Message[]; onSentence?: (sentence: string) => void }): Promise<{ text: string }>;
   /** Must return untrusted JSON-like data; the caller validates it against the Intent schema. */
   parseIntent(utterance: string, ctx: IntentContext): Promise<unknown | null>;
   /** Short summary of a piece of mail text (mock: extractive). */

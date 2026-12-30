@@ -18,19 +18,19 @@ export const httpsUrl = z
   }, 'only https URLs are allowed');
 
 export const IntentSchema = z.discriminatedUnion('name', [
-  z.object({ name: z.literal('open_app'), appName: nonEmpty }).strict(),
-  z.object({ name: z.literal('open_url'), url: httpsUrl }).strict(),
-  z.object({ name: z.literal('web_search'), query: nonEmpty, engine: z.enum(['bing', 'google', 'duckduckgo']) }).strict(),
-  z.object({ name: z.literal('create_reminder'), title: nonEmpty, when: isoDate }).strict(),
-  z.object({ name: z.literal('create_todo'), title: nonEmpty, due: isoDate.optional() }).strict(),
+  z.object({ name: z.literal('open_app'), appName: nonEmpty.describe('App name as spoken, e.g. "Teams", "Excel"') }).strict(),
+  z.object({ name: z.literal('open_url'), url: httpsUrl.describe('Full https URL') }).strict(),
+  z.object({ name: z.literal('web_search'), query: nonEmpty, engine: z.enum(['bing', 'google', 'duckduckgo']).describe('Use the user\'s default unless they name one') }).strict(),
+  z.object({ name: z.literal('create_reminder'), title: nonEmpty.describe('What to be reminded about'), when: isoDate.describe('Absolute ISO 8601 date-time with UTC offset') }).strict(),
+  z.object({ name: z.literal('create_todo'), title: nonEmpty, due: isoDate.describe('Due date as ISO 8601, only if the user gave one').optional() }).strict(),
   z.object({ name: z.literal('list_todos') }).strict(),
-  z.object({ name: z.literal('complete_todo'), title: nonEmpty }).strict(),
-  z.object({ name: z.literal('list_unread_mail'), limit: z.number().int().min(1).max(25) }).strict(),
+  z.object({ name: z.literal('complete_todo'), title: nonEmpty.describe('The to-do as the user named it; it is matched loosely') }).strict(),
+  z.object({ name: z.literal('list_unread_mail'), limit: z.number().int().min(1).max(25).describe('How many to list; 5 if not said') }).strict(),
   z.object({ name: z.literal('summarize_mail'), messageId: z.string().optional(), filter: z.enum(['unread']).optional() }).strict(),
-  z.object({ name: z.literal('search_mail'), query: nonEmpty }).strict(),
-  z.object({ name: z.literal('draft_reply'), messageId: z.string().optional(), from: z.string().optional(), body: nonEmpty }).strict(),
+  z.object({ name: z.literal('search_mail'), query: nonEmpty.describe('Sender name or keywords') }).strict(),
+  z.object({ name: z.literal('draft_reply'), messageId: z.string().optional(), from: z.string().describe('Sender of the email to reply to').optional(), body: nonEmpty.describe('The reply text, written as the user would send it') }).strict(),
   z.object({ name: z.literal('send_mail'), messageId: z.string().optional(), to: z.string().optional(), body: nonEmpty }).strict(),
-  z.object({ name: z.literal('ask'), prompt: nonEmpty }).strict(),
+  z.object({ name: z.literal('ask'), prompt: nonEmpty.describe('The user\'s words') }).strict(),
 ]);
 
 export type Intent = z.infer<typeof IntentSchema>;

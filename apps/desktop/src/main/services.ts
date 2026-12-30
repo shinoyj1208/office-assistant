@@ -4,7 +4,7 @@ import { Notification, app, powerMonitor, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AuthService, CALENDAR_SCOPES, NeedsSignInError } from '@parley/auth';
-import { createProvider, getPersonality, styleOutcome, type AIProvider } from '@parley/ai';
+import { createProvider, getPersonality, styleOutcome, thinkingLine, type AIProvider } from '@parley/ai';
 import { Conversation } from './conversation';
 import { CommandPipeline, NotSignedInError, formatWhen, type ExecutorDeps } from '@parley/commands';
 import { GraphClient, GraphNetworkError } from '@parley/graph';
@@ -12,7 +12,7 @@ import { createPlatformAdapter } from '@parley/platform';
 import { WhisperEngine, cleanTranscript, durationSeconds, trimSilence } from '@parley/speech';
 import {
   BASE_VOCABULARY, WHISPER_MODELS, type AuthStatus, type ChatMessage, type CommandOutcome, type Logger, type MailItem,
-  type AIStatus, type ModelStatus, type Settings, type TodoItem, type TranscribeMode, type TranscribeResult,
+  type AIStatus, type ModelStatus, type ReplyStream, type Settings, type TodoItem, type TranscribeMode, type TranscribeResult,
 } from '@parley/shared';
 import type { AppStore, LocalReminder } from './store';
 
@@ -22,6 +22,22 @@ export interface ServiceEvents {
   aiProgress(s: AIStatus): void;
   dataChanged(what: 'todos' | 'mail' | 'results' | 'chat'): void;
   reminderFired(r: LocalReminder): void;
+  /** A reply is being written (and maybe spoken): for the island. */
+  replyStream(r: ReplyStream): void;
+}
+
+/** Speaks replies as they're written. Provided by the app (the voice service). */
+export interface ReplySpeaker {
+  /** A streamed voice job, or null if replies can't be streamed now (the island then speaks them). */
+  open(): { id: string; push(text: string): void; end(): void } | null;
+}
+
+/** How long a spoken command can be silent before Parley says "one moment". */
+const THINKING_DELAY_MS = 1200;
+
+/** The line the island speaks for an outcome (kept identical to the island's own choice). */
+function spokenLine(o: CommandOutcome): string {
+  return o.status === 'needs_confirm' ? `Please confirm. ${o.confirmText ?? ''}` : o.speak ?? o.message;
 }
 
 export class Services {
@@ -30,6 +46,7 @@ export class Services {
   platform = createPlatformAdapter();
   pipeline: CommandPipeline;
   conversation: Conversation;
+  speaker: ReplySpeaker | null = null;
   private whisper: WhisperEngine | null = null;
   private modelState: ModelStatus;
   private recent: CommandOutcome[] = [];
@@ -364,9 +381,12 @@ export class Services {
       ...base,
       id: s.aiProvider === 'openai' ? 'openai' : 'local',
       label: 'Conversation',
-      parseIntent: base.parseIntent.bind(base),
-      summarize: base.summarize.bind(base),
-      ask: async ({ prompt }) => ({ text: await this.conversation.answer(prompt) }),
+      capabilities: { ...base.capabilities, toolCalling: this.conversation.canCallTools },
+      // The online model understands commands the rules don't; without one (or if it fails) the
+      // built-in parser treats the rest as a question.
+      parseIntent: async (utterance, ctx) => (await this.conversation.parseIntent(utterance, ctx)) ?? base.parseIntent(utterance, ctx),
+      summarize: async (text, maxChars) => (await this.conversation.summarize(text, maxChars)) ?? base.summarize(text, maxChars),
+      ask: async ({ prompt, onSentence }) => ({ text: await this.conversation.answer(prompt, { onSentence }) }),
     };
   }
 
@@ -389,10 +409,46 @@ export class Services {
     }
   }
 
-  async runCommand(text: string): Promise<CommandOutcome> {
+  /**
+   * Run a command. With `speak`, the reply is spoken through one streamed voice job opened right
+   * away: a chat answer is spoken sentence by sentence while it's written, a slow answer gets a
+   * short "one moment" first, and any other result is spoken when it's ready. The outcome carries
+   * the job's id so the island doesn't speak it again.
+   */
+  async runCommand(text: string, opts: { speak?: boolean } = {}): Promise<CommandOutcome> {
     const started = Date.now();
-    const outcome = this.styled(await this.pipeline.run(text));
-    this.log.info('command', { intent: outcome.intentName ?? 'none', status: outcome.status, ms: Date.now() - started });
+    const s = this.store.settings;
+    const replyId = randomUUID();
+    const voice = opts.speak ? this.speaker?.open() ?? null : null;
+    if (voice) this.events.replyStream({ id: replyId, voiceId: voice.id, text: '' });
+    let said = '';
+    let spoke = false;
+    const filler = voice && s.thinkingSounds
+      ? setTimeout(() => {
+          if (spoke) return;
+          spoke = true;
+          voice.push(thinkingLine(getPersonality(s.personality), { allowSwearing: s.allowSwearing, userName: s.userName }));
+        }, THINKING_DELAY_MS)
+      : undefined;
+    const onSentence = (x: string) => {
+      spoke = true;
+      clearTimeout(filler);
+      said = said ? `${said} ${x}` : x;
+      voice?.push(x);
+      this.events.replyStream({ id: replyId, voiceId: voice?.id, text: said });
+    };
+    let outcome: CommandOutcome;
+    try {
+      outcome = this.styled(await this.pipeline.run(text, { onSentence }));
+      if (voice) {
+        if (!said) voice.push(spokenLine(outcome));
+        outcome = { ...outcome, voiceId: voice.id };
+      }
+    } finally {
+      clearTimeout(filler);
+      voice?.end(); // always: an open job holds the voice queue
+    }
+    this.log.info('command', { intent: outcome.intentName ?? 'none', status: outcome.status, streamed: !!said, ms: Date.now() - started });
     this.record(outcome, text);
     return outcome;
   }
@@ -480,7 +536,7 @@ export class Services {
       const pasted = await this.platform.pasteText(text);
       return pasted ? { text, pasted } : { text, pasted, notice: 'Copied to the clipboard. Press Ctrl+V to paste.' };
     }
-    const outcome = await this.runCommand(text);
+    const outcome = await this.runCommand(text, { speak: true });
     return { text, outcome };
   }
 

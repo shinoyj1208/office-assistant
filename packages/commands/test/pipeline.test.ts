@@ -90,3 +90,16 @@ describe('command pipeline', () => {
     expect(deps.todos.complete).toHaveBeenCalled();
   });
 });
+
+describe('streamed answers', () => {
+  it('passes onSentence to the provider for questions', async () => {
+    const { pipeline, deps } = make();
+    const provider = new MockProvider(() => 'UTC');
+    const ask = vi.spyOn(provider, 'ask');
+    deps.provider = () => provider;
+    const onSentence = vi.fn();
+    const o = await pipeline.run('why is the sky blue', { onSentence });
+    expect(o.intentName).toBe('ask');
+    expect(ask).toHaveBeenCalledWith(expect.objectContaining({ onSentence }));
+  });
+});

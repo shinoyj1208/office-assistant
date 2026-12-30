@@ -1,7 +1,7 @@
 // Settings > Personality (how Parley talks) and Settings > AI provider (what it chats with).
 import { useEffect, useState } from 'react';
-import { PERSONALITIES, type PersonalityId } from '@parley/ai/src/personality';
-import { LOCAL_CHAT_MODEL, NATURAL_VOICES, type AIStatus, type Settings, type VoiceStatus } from '@parley/shared';
+import { PERSONALITIES, personaVoice, type PersonalityId } from '@parley/ai/src/personality';
+import { LOCAL_CHAT_MODEL, NATURAL_VOICES, ONLINE_VOICES, voiceModel, type AIStatus, type Settings, type VoiceStatus } from '@parley/shared';
 import { api } from '../api';
 import { speak } from '../audio/tts';
 import { Row, Toggle } from './controls';
@@ -41,13 +41,24 @@ export function PersonalitySection({ s, update, voiceStatus }: { s: Settings; up
   const [st] = useAIStatus();
   const choose = (id: PersonalityId) => {
     const p = PERSONALITIES[id];
-    // Each personality comes with a matching voice; you can still change the voice afterwards.
-    update({ personality: id, naturalVoice: p.voice, voiceSpeed: p.speed });
+    // Each personality comes with a matching voice (in the same voice model you use now) and its
+    // own online voice; you can still change the voice afterwards.
+    update({ personality: id, naturalVoice: personaVoice(p, voiceModel(s.naturalVoice)), voiceSpeed: p.speed, onlineVoiceName: '' });
   };
+  const online = s.voiceEngine === 'online' && !!voiceStatus?.online.keySet;
+  const localReady = !!voiceStatus?.models?.[voiceModel(s.naturalVoice)]?.downloaded;
   const hear = (id: PersonalityId) => {
     const p = PERSONALITIES[id];
     const line = !s.allowSwearing && p.cleanSample ? p.cleanSample : p.sample;
-    void speak(line, { ...s, voiceEngine: 'natural' }, { voice: p.voice, speed: p.speed });
+    void speak(line, s, { personality: id, speed: p.speed, engine: online ? 'online' : 'natural' });
+  };
+  const voiceLabel = (id: PersonalityId) => {
+    const p = PERSONALITIES[id];
+    if (online) {
+      const list = ONLINE_VOICES[s.onlineVoiceProvider];
+      return `${list.find((v) => v.id === p.voices[s.onlineVoiceProvider])?.label.split(' (')[0] ?? 'custom'} (online)`;
+    }
+    return NATURAL_VOICES.find((v) => v.id === personaVoice(p, voiceModel(s.naturalVoice)))?.label.split(' (')[0];
   };
   const chatReady = s.aiProvider === 'openai' || !!st?.local.downloaded;
   return (
@@ -57,7 +68,6 @@ export function PersonalitySection({ s, update, voiceStatus }: { s: Settings; up
       <div className="persona-grid" role="radiogroup" aria-label="Personality">
         {(Object.keys(PERSONALITIES) as PersonalityId[]).map((id) => {
           const p = PERSONALITIES[id];
-          const voice = NATURAL_VOICES.find((v) => v.id === p.voice)?.label.split(' (')[0];
           return (
             <div key={id} role="radio" aria-checked={s.personality === id} tabIndex={0} className={`persona-card ${s.personality === id ? 'on' : ''}`}
               onClick={() => choose(id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(id); } }}>
@@ -68,8 +78,8 @@ export function PersonalitySection({ s, update, voiceStatus }: { s: Settings; up
               <p className="sub">{p.tagline}</p>
               <p className="persona-sample">“{!s.allowSwearing && p.cleanSample ? p.cleanSample : p.sample}”</p>
               <div className="persona-foot">
-                <span className="sub">Voice: {voice}</span>
-                <button className="btn tiny" disabled={!voiceStatus?.downloaded} title={voiceStatus?.downloaded ? '' : 'Download the natural voice first (Voice & listening)'}
+                <span className="sub">Voice: {voiceLabel(id)}</span>
+                <button className="btn tiny" disabled={!online && !localReady} title={online || localReady ? '' : 'Download the natural voice first (Voice & listening)'}
                   onClick={(e) => { e.stopPropagation(); hear(id); }}>Hear it</button>
               </div>
             </div>

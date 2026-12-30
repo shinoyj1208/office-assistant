@@ -1,6 +1,7 @@
-// Spoken replies. The natural voice (Kokoro, synthesized locally in the main process) is used
-// when it's downloaded; otherwise, or if it fails, the Windows voices are used.
-import type { Settings, VoiceAudio } from '@parley/shared';
+// Spoken replies. The main process makes the audio: with a neural voice on this computer (Kokoro or
+// Supertonic) or an online voice, which falls back to the local one. If neither works, the Windows
+// voices are used.
+import type { Settings, VoiceAudio, VoiceSpeakOptions, VoiceStatus } from '@parley/shared';
 import { api } from '../api';
 
 export function listVoices(): Promise<SpeechSynthesisVoice[]> {
@@ -36,6 +37,8 @@ interface Job {
   endAt: number;
   gotLast: boolean;
   expected: number;
+  /** Pause asked for after the last scheduled piece (from its punctuation). */
+  lastPause?: number;
   resolve: () => void;
   failed: (msg: string) => void;
 }
@@ -65,11 +68,15 @@ function onAudio(a: VoiceAudio) {
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.connect(ctx.destination);
-    // A short pause between sentences sounds more natural than butting them together.
-    const gap = j.sources.length ? 0.12 : 0;
-    const at = Math.max(ctx.currentTime + 0.02, j.endAt + gap);
+    // Pauses between pieces follow the punctuation (longer after a question than a comma), like
+    // a person's. Streamed chunks of one request join seamlessly; the first piece gets a small
+    // cushion against hiccups.
+    const gap = a.join ? 0 : j.sources.length ? j.lastPause ?? 0.12 : 0;
+    const lead = a.join ? 0.02 : j.sources.length ? 0.02 : 0.08;
+    const at = Math.max(ctx.currentTime + lead, j.endAt + gap);
     src.start(at);
     j.endAt = at + buf.duration;
+    j.lastPause = a.pause ?? 0.12;
     j.sources.push(src);
   }
   if (a.last) j.gotLast = true;
@@ -89,7 +96,7 @@ function scheduleEnd() {
   }, remaining * 1000 + 30);
 }
 
-async function speakNatural(text: string, opts: { voice?: string; speed?: number }): Promise<void> {
+async function speakNatural(text: string, opts: VoiceSpeakOptions): Promise<void> {
   ensureListener();
   if (!ctx || ctx.state === 'closed') ctx = new AudioContext();
   if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
@@ -117,24 +124,52 @@ async function speakNatural(text: string, opts: { voice?: string; speed?: number
   });
 }
 
-let naturalReady: boolean | null = null;
+/**
+ * Play a voice job the main process started on its own (a reply spoken while it's being written).
+ * Resolves true when it finishes or is stopped, false if the voice failed.
+ */
+export function playStream(id: string): Promise<boolean> {
+  stopSpeaking();
+  ensureListener();
+  if (!ctx || ctx.state === 'closed') ctx = new AudioContext();
+  if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+  return new Promise<boolean>((resolve) => {
+    const j: Job = {
+      id,
+      sources: [],
+      endAt: 0,
+      gotLast: false,
+      expected: 0,
+      resolve: () => resolve(true),
+      failed: () => {
+        if (job === j) job = null;
+        resolve(false);
+      },
+    };
+    job = j;
+  });
+}
+
+let voiceState: VoiceStatus | null = null;
 api.on('voice:progress', (v) => {
-  naturalReady = v.downloaded;
+  voiceState = v;
 });
 
 /**
  * Speak a reply with the user's chosen voice. Resolves when playback ends or is stopped.
  * Falls back to the Windows voice when the natural voice isn't available.
  */
-export async function speak(text: string, s?: Pick<Settings, 'voiceEngine' | 'naturalVoice' | 'voiceSpeed' | 'voiceName'> | null, override?: { voice?: string; speed?: number }): Promise<void> {
+export async function speak(text: string, s?: Pick<Settings, 'voiceEngine' | 'naturalVoice' | 'voiceSpeed' | 'voiceName'> | null, override?: VoiceSpeakOptions): Promise<void> {
   stopSpeaking();
   if (!text.trim()) return;
-  const wantNatural = (s?.voiceEngine ?? 'natural') === 'natural' || !!override?.voice;
-  if (wantNatural) {
-    if (naturalReady === null) naturalReady = (await api.invoke('voice:status').catch(() => null))?.downloaded ?? false;
-    if (naturalReady) {
+  const engine = override?.engine ?? (s?.voiceEngine === 'system' && !override?.voice ? 'system' : s?.voiceEngine === 'online' ? 'online' : 'natural');
+  if (engine !== 'system') {
+    voiceState ??= await api.invoke('voice:status').catch(() => null);
+    const localReady = !!voiceState?.models[override?.voice?.startsWith('st:') ? 'supertonic' : override?.voice ? 'kokoro' : voiceState.model]?.downloaded;
+    // The online voice falls back to the local one in the main process; only skip it when neither can work.
+    if (localReady || (engine === 'online' && voiceState?.online.keySet)) {
       try {
-        await speakNatural(text, { voice: override?.voice ?? s?.naturalVoice, speed: override?.speed ?? s?.voiceSpeed });
+        await speakNatural(text, { voice: override?.voice, speed: override?.speed ?? s?.voiceSpeed, engine, personality: override?.personality });
         return;
       } catch {
         // fall through to the Windows voice

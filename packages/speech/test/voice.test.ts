@@ -65,3 +65,35 @@ describe('trimSilence (adaptive)', () => {
     expect(t.length).toBeGreaterThan(16000);
   });
 });
+
+describe('speaking like a person', () => {
+  it('reads abbreviations and symbols the way people say them', async () => {
+    const { prepareForSpeech } = await import('../src/voice');
+    expect(prepareForSpeech('Try e.g. Teams & Outlook.')).toBe('Try for example, Teams and Outlook.');
+    expect(prepareForSpeech('About 40% done, OK?')).toBe('About 40 percent done, okay?');
+    expect(prepareForSpeech('Lunch — then the meeting.')).toBe('Lunch, then the meeting.');
+    expect(prepareForSpeech('Bring pens, paper, etc.')).toBe('Bring pens, paper, and so on.');
+    expect(prepareForSpeech('Call Priya (the new lead) today.')).toBe('Call Priya, the new lead, today.');
+  });
+
+  it('pauses longer after questions than after commas', async () => {
+    const { pauseAfter } = await import('../src/voice');
+    expect(pauseAfter('Want more?')).toBeGreaterThan(pauseAfter('Done.'));
+    expect(pauseAfter('Done.')).toBeGreaterThan(pauseAfter('Well,'));
+    expect(pauseAfter('Well,')).toBeGreaterThan(pauseAfter('and then'));
+  });
+
+  it('trims silence around a clip and fades its edges', async () => {
+    const { tidyEdges } = await import('../src/voice');
+    const rate = 24000;
+    const a = new Float32Array(rate); // 1 s: 0.3 s quiet, 0.4 s tone, 0.3 s quiet
+    for (let i = Math.round(rate * 0.3); i < Math.round(rate * 0.7); i++) a[i] = 0.3 * Math.sin(i / 5);
+    const t = tidyEdges(a, rate);
+    expect(t.length / rate).toBeGreaterThan(0.4);
+    expect(t.length / rate).toBeLessThan(0.55);
+    expect(Math.abs(t[0])).toBeLessThan(1e-6);
+    expect(Math.abs(t[t.length - 1])).toBeLessThan(1e-6);
+    const silent = new Float32Array(1000);
+    expect(tidyEdges(silent, rate)).toBe(silent);
+  });
+});

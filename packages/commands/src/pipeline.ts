@@ -5,6 +5,7 @@ import type { CommandOutcome, MailItem, Settings, TodoItem } from '@parley/share
 import { formatDay, formatWhen } from './dates';
 import { bestMatch } from './fuzzy';
 import { parseRules } from './parser';
+import { intentTools } from './tools';
 import { DISABLED_IN_MVP, INTENT_FEATURE, RISK_TIER, type Intent, type IntentOf, validateIntent } from './schema';
 
 export class NotSignedInError extends Error {
@@ -36,6 +37,10 @@ export interface ExecutorDeps {
     deleteMessage(id: string): Promise<void>;
   };
   now?: () => Date;
+}
+
+export interface RunOptions {
+  onSentence?: (sentence: string) => void;
 }
 
 interface Pending {
@@ -83,8 +88,9 @@ export class CommandPipeline {
     let candidate: unknown = ruled;
     if (!candidate) {
       try {
+        const allowedIntents = this.allowedIntents();
         candidate = await this.deps.provider().parseIntent(utterance, {
-          now, timeZone: s.timeZone, userName: s.userName, allowedIntents: this.allowedIntents(),
+          now, timeZone: s.timeZone, userName: s.userName, allowedIntents, tools: intentTools(allowedIntents),
         });
       } catch (e) {
         return { error: (e as Error).message };
@@ -93,10 +99,15 @@ export class CommandPipeline {
     if (!candidate) return { error: "Sorry, I didn't catch a command in that." };
     const v = validateIntent(candidate);
     if (!v.ok) return { error: `That command isn't allowed (${v.error}).` };
+    // A model can misread a date; never set a reminder that would fire immediately for a past time.
+    if (v.intent.name === 'create_reminder' && Date.parse(v.intent.when) < now.getTime() - 60_000) {
+      return { error: `That time (${formatWhen(new Date(v.intent.when), now, s.timeZone)}) has already passed. When should I remind you?`, incomplete: true };
+    }
     return { intent: v.intent };
   }
 
-  async run(utterance: string): Promise<CommandOutcome> {
+  /** `onSentence` receives a chat answer sentence by sentence while it is being written. */
+  async run(utterance: string, opts: RunOptions = {}): Promise<CommandOutcome> {
     const parsed = await this.interpret(utterance);
     if ('error' in parsed) return this.outcome({ status: parsed.incomplete ? 'unknown' : 'unknown', message: parsed.error, utterance });
     const { intent } = parsed;
@@ -118,7 +129,7 @@ export class CommandPipeline {
       this.pending.set(id, { intent, utterance, expires: Date.now() + 120_000 });
       return this.outcome({ id, status: 'needs_confirm', intentName: intent.name, utterance, message: 'Confirm this action', confirmText: this.describe(intent) });
     }
-    return this.execute(intent, utterance);
+    return this.execute(intent, utterance, opts);
   }
 
   async confirm(id: string, accept: boolean): Promise<CommandOutcome> {
@@ -170,16 +181,16 @@ export class CommandPipeline {
     return id;
   }
 
-  private async execute(intent: Intent, utterance: string): Promise<CommandOutcome> {
+  private async execute(intent: Intent, utterance: string, opts: RunOptions = {}): Promise<CommandOutcome> {
     try {
-      return await this.dispatch(intent, utterance);
+      return await this.dispatch(intent, utterance, opts);
     } catch (e) {
       const err = e as Error;
       return this.outcome({ status: 'error', intentName: intent.name, utterance, message: err.message || 'Something went wrong.' });
     }
   }
 
-  private async dispatch(intent: Intent, utterance: string): Promise<CommandOutcome> {
+  private async dispatch(intent: Intent, utterance: string, opts: RunOptions): Promise<CommandOutcome> {
     const s = this.deps.settings();
     const now = this.now();
     const base = { intentName: intent.name, utterance };
@@ -258,7 +269,7 @@ export class CommandPipeline {
       case 'send_mail':
         return this.outcome({ ...base, status: 'disabled', message: 'Sending mail is turned off in this version.' });
       case 'ask': {
-        const { text } = await this.deps.provider().ask({ prompt: intent.prompt });
+        const { text } = await this.deps.provider().ask({ prompt: intent.prompt, onSentence: opts.onSentence });
         return this.outcome({ ...base, status: 'done', message: text, speak: text });
       }
     }

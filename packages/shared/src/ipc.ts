@@ -1,7 +1,7 @@
 // Typed IPC contract between the renderer (via preload) and the main process.
 import type {
   AppEntry, AuthStatus, ChatMessage, Chord, CommandOutcome, HotkeyEvent, HotkeyFeature,
-  AIStatus, MailItem, ModelStatus, VoiceAudio, VoiceStatus, PowerAction, Settings, TodoItem, TranscribeMode, TranscribeResult,
+  AIStatus, LocalVoiceModel, ReplyStream, MailItem, ModelStatus, OnlineVoiceProvider, VoiceAudio, VoiceSpeakOptions, VoiceStatus, PowerAction, Settings, TodoItem, TranscribeMode, TranscribeResult,
 } from './types';
 
 /** Request/response channels: name -> [args tuple, result]. */
@@ -26,8 +26,10 @@ export interface InvokeMap {
   'speech:modelStatus': [[], ModelStatus];
   'speech:downloadModel': [[], ModelStatus];
   'voice:status': [[], VoiceStatus];
-  'voice:download': [[], VoiceStatus];
-  'voice:speak': [[text: string, opts?: { voice?: string; speed?: number }], { id: string }];
+  'voice:download': [[model?: LocalVoiceModel], VoiceStatus];
+  'voice:speak': [[text: string, opts?: VoiceSpeakOptions], { id: string }];
+  'voice:setOnlineKey': [[provider: OnlineVoiceProvider, key: string], VoiceStatus];
+  'voice:testOnline': [[], { ok: boolean; error?: string; ms?: number }];
   'voice:stop': [[id: string], void];
   'ai:status': [[], AIStatus];
   'ai:downloadLocal': [[], AIStatus];
@@ -54,6 +56,7 @@ export interface EventMap {
   'voice:audio': VoiceAudio;
   'island:show': { view: 'hub' | 'control'; tab?: string };
   'island:outcome': CommandOutcome;
+  'reply:stream': ReplyStream;
   'data:changed': { what: 'todos' | 'mail' | 'results' | 'chat' };
 }
 
@@ -71,7 +74,7 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   'command:run', 'command:confirm', 'command:undo', 'results:recent',
   'todos:list', 'todos:complete', 'mail:unread', 'mail:open', 'apps:list', 'apps:open',
   'power:run', 'speech:transcribe', 'speech:modelStatus', 'speech:downloadModel',
-  'voice:status', 'voice:download', 'voice:speak', 'voice:stop',
+  'voice:status', 'voice:download', 'voice:speak', 'voice:stop', 'voice:setOnlineKey', 'voice:testOnline',
   'ai:status', 'ai:downloadLocal', 'ai:setApiKey', 'ai:test',
   'island:resize', 'island:focus', 'window:openSettings', 'chat:history', 'chat:clear',
   'data:deleteAll', 'hotkey:record', 'app:info',
@@ -79,5 +82,5 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
 
 export const EVENT_CHANNELS: EventChannel[] = [
   'hotkey', 'settings:changed', 'auth:changed', 'model:progress', 'voice:progress', 'voice:audio', 'ai:progress', 'island:show',
-  'island:outcome', 'data:changed',
+  'island:outcome', 'data:changed', 'reply:stream',
 ];

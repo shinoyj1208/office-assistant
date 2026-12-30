@@ -53,6 +53,10 @@ function applySettings(prev: Settings, next: Settings) {
   }
   hotkeys.enabled = next.hotkeysEnabled;
   services.settingsChanged(prev, next);
+  if (prev.naturalVoice !== next.naturalVoice || prev.voiceEngine !== next.voiceEngine || prev.onlineVoiceProvider !== next.onlineVoiceProvider || prev.onlineVoiceBaseUrl !== next.onlineVoiceBaseUrl) {
+    voice.warmUp();
+    windows.broadcast('voice:progress', voice.status());
+  }
   windows.broadcast('settings:changed', next);
   buildTrayMenu();
 }
@@ -112,13 +116,21 @@ function registerIpc() {
   handle('ai:setApiKey', (_e, key) => services.conversation.setApiKey(String(key ?? '').slice(0, 500)));
   handle('ai:test', () => services.conversation.test());
   handle('voice:status', () => voice.status());
-  handle('voice:download', () => voice.download());
+  handle('voice:download', (_e, model) => voice.download(model === 'supertonic' || model === 'kokoro' ? model : undefined));
+  handle('voice:setOnlineKey', (_e, provider, key) => voice.setOnlineKey(provider === 'elevenlabs' ? 'elevenlabs' : 'openai', String(key ?? '').slice(0, 500)));
+  handle('voice:testOnline', () => voice.testOnline());
   handle('voice:speak', (e, text, opts) => {
     if (typeof text !== 'string') throw new Error('Text required.');
     const sender = e.sender;
+    const o = opts && typeof opts === 'object' ? opts : {};
     return voice.speak(text.slice(0, 2000), (a) => {
       if (!sender.isDestroyed()) sender.send('voice:audio', a);
-    }, opts);
+    }, {
+      voice: typeof o.voice === 'string' ? o.voice : undefined,
+      speed: typeof o.speed === 'number' ? o.speed : undefined,
+      engine: o.engine === 'online' || o.engine === 'natural' ? o.engine : undefined,
+      personality: ['classic', 'friendly', 'chad'].includes(o.personality as string) ? o.personality : undefined,
+    });
   });
   handle('voice:stop', (_e, id) => voice.stop(String(id)));
   handle('island:resize', (_e, size) => windows.resizeIsland(size));
@@ -198,8 +210,13 @@ app.whenReady().then(() => {
     aiProgress: (s) => windows.broadcast('ai:progress', s),
     dataChanged: (what) => windows.broadcast('data:changed', { what }),
     reminderFired: () => windows.broadcast('data:changed', { what: 'todos' }),
+    replyStream: (r) => windows.send(windows.island, 'reply:stream', r),
   });
-  voice = new VoiceService(() => store.settings, log, (s) => windows.broadcast('voice:progress', s));
+  voice = new VoiceService(() => store.settings, log, (s) => windows.broadcast('voice:progress', s), (url) => services.conversation.apiKeyForServer(url));
+  // Spoken replies stream to the island, which plays them.
+  services.speaker = {
+    open: () => (voice.canStream() ? voice.openStream((a) => windows.send(windows.island, 'voice:audio', a)) : null),
+  };
   hotkeys = new HotkeyService(() => store.settings.hotkeys, (e) => windows.send(windows.island, 'hotkey', e));
   hotkeys.enabled = store.settings.hotkeysEnabled;
   registerIpc();

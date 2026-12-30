@@ -2,10 +2,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { QueryCtx, Row, Toggle } from './controls';
 import { PersonalitySection, ChatModelSection } from './PersonalitySettings';
-import { NATURAL_VOICES, WHISPER_MODELS, type AuthStatus, type HotkeyFeature, type ModelStatus, type Settings, type VoiceStatus } from '@parley/shared';
+import { VoiceControl, VoiceOutputSettings } from './VoiceSettings';
+import { WHISPER_MODELS, type AuthStatus, type HotkeyFeature, type ModelStatus, type Settings, type VoiceStatus } from '@parley/shared';
 import { api } from '../api';
 import { Recorder } from '../audio/recorder';
-import { listVoices, speak } from '../audio/tts';
+import { speak } from '../audio/tts';
 import { Mascot } from '../ui/Mascot';
 import { SearchIcon } from '../ui/icons';
 
@@ -72,26 +73,6 @@ function MicTest({ s, modelReady }: { s: Settings; modelReady: boolean }) {
       {heard ? <span className="heard">Parley heard: {heard}</span> : null}
       {!modelReady && phase === 'idle' && !heard ? <span className="sub">Download the speech model to see what Parley hears.</span> : null}
       {err ? <span className="error-text">{err}</span> : null}
-    </div>
-  );
-}
-
-function VoiceControl({ status }: { status: VoiceStatus | null }) {
-  if (!status) return null;
-  if (status.downloading) {
-    return (
-      <div className="progress-wrap">
-        <div className="meter"><span style={{ width: `${Math.round(status.progress * 100)}%` }} /></div>
-        <span className="sub">{Math.round(status.progress * 100)}%</span>
-      </div>
-    );
-  }
-  if (status.downloaded) return <span className="badge ok">Ready on this computer</span>;
-  return (
-    <div className="col">
-      <button className="btn small accent" onClick={() => void api.invoke('voice:download')}>Download natural voice (about 330 MB)</button>
-      <span className="sub">Until then, Parley uses the Windows voice.</span>
-      {status.error ? <span className="error-text">{status.error}</span> : null}
     </div>
   );
 }
@@ -197,7 +178,6 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
   const [section, setSection] = useState<SectionId>((SECTIONS.some((x) => x.id === initialSection) ? initialSection : 'welcome') as SectionId);
   const [query, setQuery] = useState('');
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -209,7 +189,6 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
     void api.invoke('speech:modelStatus').then(setModel);
     void api.invoke('voice:status').then(setVoiceStatus);
     void api.invoke('app:info').then(setInfo);
-    void listVoices().then((v) => setVoices(v.filter((x) => x.lang.startsWith('en'))));
     const loadMics = () => navigator.mediaDevices.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === 'audioinput')));
     void loadMics();
     navigator.mediaDevices.addEventListener('devicechange', loadMics);
@@ -352,40 +331,10 @@ export function SettingsApp({ initialSection }: { initialSection: string }) {
               <Row title="Speak replies" desc="Read answers aloud.">
                 <Toggle label="Speak replies" checked={s.speakReplies} onChange={(v) => update({ speakReplies: v })} />
               </Row>
-              <Row title="Voice type" desc="The natural voice runs on this computer and sounds like a person. The Windows voice needs no download." keywords="speaker tts humanized robotic">
-                <select value={s.voiceEngine} onChange={(e) => update({ voiceEngine: e.target.value as Settings['voiceEngine'] })} aria-label="Voice type">
-                  <option value="natural">Natural (recommended)</option>
-                  <option value="system">Windows voice</option>
-                </select>
+              <Row title="Thinking out loud" desc={'When an answer takes a moment, Parley says something short like "Hmm, let me think" in its personality, instead of going silent.'} keywords="filler pause latency">
+                <Toggle label="Thinking out loud" checked={s.thinkingSounds} onChange={(v) => update({ thinkingSounds: v })} />
               </Row>
-              {s.voiceEngine === 'natural' ? (
-                <>
-                  <Row title="Voice" desc="Pick the one you like best." keywords="speaker tts">
-                    <div className="col">
-                      <div className="row-gap">
-                        <select value={s.naturalVoice} onChange={(e) => update({ naturalVoice: e.target.value })} aria-label="Natural voice">
-                          {NATURAL_VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
-                        </select>
-                        <button className="btn small" disabled={!voiceStatus?.downloaded} onClick={() => void speak("Hi! I've added that to your to-do list. Anything else?", s)}>Play</button>
-                      </div>
-                      <VoiceControl status={voiceStatus} />
-                    </div>
-                  </Row>
-                  <Row title="Speaking speed" desc={`${s.voiceSpeed.toFixed(2)}×`} keywords="rate">
-                    <input type="range" min={0.8} max={1.3} step={0.05} value={s.voiceSpeed} aria-label="Speaking speed" onChange={(e) => update({ voiceSpeed: Number(e.target.value) })} />
-                  </Row>
-                </>
-              ) : (
-                <Row title="Voice" desc="Installed Windows voices." keywords="speaker tts">
-                  <div className="row-gap">
-                    <select value={s.voiceName} onChange={(e) => update({ voiceName: e.target.value })} aria-label="Voice">
-                      <option value="">System default</option>
-                      {voices.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
-                    </select>
-                    <button className="btn small" onClick={() => void speak('Hello. This is how I sound.', s)}>Play</button>
-                  </div>
-                </Row>
-              )}
+              <VoiceOutputSettings s={s} update={update} status={voiceStatus} />
               <Row title="Reply speed" desc="When you tap to talk hands-free, how long Parley waits after you pause before answering.">
                 <select value={s.replySpeed} onChange={(e) => update({ replySpeed: e.target.value as Settings['replySpeed'] })} aria-label="Reply speed">
                   <option value="patient">Patient</option><option value="balanced">Balanced</option><option value="snappy">Snappy</option>

@@ -97,6 +97,9 @@ kbd.is-recording { border-color: var(--accent); color: var(--accent); }
 .result-head { display: flex; align-items: center; gap: 10px; }
 .result-msg { flex: 1; font-weight: 600; font-size: 13.5px; line-height: 1.35; user-select: text; }
 .result.is-error .result-msg { color: #ffd2cc; }
+.result.streaming .result-msg { font-weight: 500; }
+.caret { display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--accent); animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
 .result-lines { margin: 0; padding: 0 0 0 36px; list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; user-select: text; }
 .result-lines li { color: #c9d3d6; line-height: 1.35; }
 .result-lines li::before { content: '•'; color: var(--accent); margin-right: 6px; }
@@ -191,7 +194,7 @@ kbd.is-recording { border-color: var(--accent); color: var(--accent); }
 @keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
 @keyframes look { 0%, 100% { transform: translateX(-1.5px); } 50% { transform: translateX(1.5px); } }
 @media (prefers-reduced-motion: reduce) {
-  .mascot .pip-eye, .mascot-thinking .pip-eyes, .spinner, .card { animation: none; }
+  .mascot .pip-eye, .mascot-thinking .pip-eyes, .spinner, .card, .caret { animation: none; }
 }
 
 /* ---------------- settings ---------------- */

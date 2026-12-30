@@ -13,3 +13,5 @@ export function createProvider(id: AIProvider['id'], getTimeZone?: () => string)
 }
 export * from './personality';
 export * from './chat';
+export * from './tools';
+export * from './stream';

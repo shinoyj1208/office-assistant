@@ -14,7 +14,11 @@ export type ReplySpeed = 'patient' | 'balanced' | 'snappy';
 export type ConfirmLevel = 'sensitive' | 'all';
 export type SearchEngine = 'bing' | 'google' | 'duckduckgo';
 export type WhisperModelSize = 'base.en' | 'small.en' | 'turbo';
-export type VoiceEngineId = 'natural' | 'system';
+/** 'natural' = neural voice on this computer; 'online' = online voice service; 'system' = Windows voices. */
+export type VoiceEngineId = 'natural' | 'online' | 'system';
+/** The neural voice models that run on this computer. */
+export type LocalVoiceModel = 'kokoro' | 'supertonic';
+export type OnlineVoiceProvider = 'openai' | 'elevenlabs';
 /** 'local' = chat model on this computer (default); 'openai' = any OpenAI-compatible server. 'mock' is the old offline-only choice. */
 export type ProviderId = 'local' | 'openai' | 'mock' | 'copilot' | 'azure-openai';
 export type PersonalityId = 'classic' | 'friendly' | 'chad';
@@ -43,9 +47,19 @@ export interface Settings {
   whisperModel: WhisperModelSize;
   replySpeed: ReplySpeed;
   speakReplies: boolean;
-  /** 'natural' = local neural voice (Kokoro); 'system' = Windows voices. */
+  /** Say a short "one moment" in the personality's voice when an answer is slow to come. */
+  thinkingSounds: boolean;
   voiceEngine: VoiceEngineId;
+  /** Voice on this computer. Kokoro ids look like 'af_heart'; Supertonic ids like 'st:F1'. */
   naturalVoice: string;
+  /** Online voice service, used when voiceEngine is 'online'. Falls back to the voice on this computer. */
+  onlineVoiceProvider: OnlineVoiceProvider;
+  /** OpenAI-compatible server for speech, e.g. https://api.openai.com/v1. */
+  onlineVoiceBaseUrl: string;
+  /** e.g. gpt-4o-mini-tts (OpenAI) or eleven_flash_v2_5 (ElevenLabs). */
+  onlineVoiceModel: string;
+  /** Voice name (OpenAI) or voice ID (ElevenLabs). Empty = the personality's own voice. */
+  onlineVoiceName: string;
   /** Speaking rate for the natural voice, 0.8 to 1.3. */
   voiceSpeed: number;
   /** Windows voice name, used when voiceEngine is 'system' or the natural voice isn't ready. */
@@ -120,7 +134,19 @@ export interface CommandOutcome {
   /** For needs_confirm: what will happen, shown verbatim. */
   confirmText?: string;
   utterance?: string;
+  /** Set when the reply was already spoken through a streamed voice job with this id. */
+  voiceId?: string;
   at: string;
+}
+
+/** A reply while it is being written and spoken (open conversation streams sentence by sentence). */
+export interface ReplyStream {
+  /** One per command. */
+  id: string;
+  /** The voice job playing this reply. Sent first, before any audio, so the island can play it. */
+  voiceId?: string;
+  /** The reply so far. */
+  text: string;
 }
 
 export interface ChatMessage {
@@ -137,11 +163,33 @@ export interface ModelStatus {
   error?: string;
 }
 
-export interface VoiceStatus {
+export interface VoiceModelState {
   downloaded: boolean;
   downloading: boolean;
   progress: number; // 0..1
   error?: string;
+}
+
+/** The top-level fields describe the model of the chosen local voice. */
+export interface VoiceStatus extends VoiceModelState {
+  model: LocalVoiceModel;
+  models: Record<LocalVoiceModel, VoiceModelState>;
+  online: {
+    provider: OnlineVoiceProvider;
+    /** A key is saved for this provider (or the chat key is reused for the same OpenAI server). */
+    keySet: boolean;
+    /** The last online reply failed and Parley used the local voice instead. */
+    error?: string;
+  };
+}
+
+export interface VoiceSpeakOptions {
+  voice?: string;
+  speed?: number;
+  /** Force an engine, e.g. for Play buttons in Settings. */
+  engine?: 'natural' | 'online';
+  /** Speak as this personality (its online voice and style) instead of the chosen one. */
+  personality?: PersonalityId;
 }
 
 /** One synthesized piece of a reply, pushed from main to the renderer that asked for it. */
@@ -150,6 +198,10 @@ export interface VoiceAudio {
   seq: number;
   samples?: Float32Array;
   sampleRate: number;
+  /** Continues the previous piece without a pause (streamed audio from an online voice). */
+  join?: boolean;
+  /** Seconds of silence to leave after this piece (set from its punctuation). */
+  pause?: number;
   last: boolean;
   error?: string;
 }

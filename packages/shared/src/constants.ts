@@ -1,4 +1,4 @@
-import type { Settings } from './types';
+import type { LocalVoiceModel, OnlineVoiceProvider, Settings } from './types';
 
 export const APP_NAME = 'Parley';
 
@@ -26,8 +26,13 @@ export const DEFAULT_SETTINGS: Settings = {
   whisperModel: 'small.en',
   replySpeed: 'balanced',
   speakReplies: true,
+  thinkingSounds: true,
   voiceEngine: 'natural',
   naturalVoice: 'bf_emma',
+  onlineVoiceProvider: 'openai',
+  onlineVoiceBaseUrl: 'https://api.openai.com/v1',
+  onlineVoiceModel: 'gpt-4o-mini-tts',
+  onlineVoiceName: '',
   voiceSpeed: 1,
   voiceName: '',
   vocabulary: [],
@@ -83,17 +88,43 @@ export const WHISPER_MODELS: Record<Settings['whisperModel'], WhisperModelInfo> 
 export const BASE_VOCABULARY = ['Parley', 'to-do list', 'Outlook', 'Microsoft Teams', 'inbox'];
 
 /** English Kokoro voices worth offering, best first. */
-export const NATURAL_VOICES: { id: string; label: string }[] = [
-  { id: 'af_heart', label: 'Heart (American, warm)' },
-  { id: 'af_bella', label: 'Bella (American, bright)' },
-  { id: 'af_nicole', label: 'Nicole (American, soft)' },
-  { id: 'am_michael', label: 'Michael (American)' },
-  { id: 'am_fenrir', label: 'Fenrir (American, deep)' },
-  { id: 'am_puck', label: 'Puck (American, lively)' },
-  { id: 'bf_emma', label: 'Emma (British)' },
-  { id: 'bm_george', label: 'George (British)' },
-  { id: 'bm_fable', label: 'Fable (British, calm)' },
+export const NATURAL_VOICES: { id: string; label: string; model: LocalVoiceModel }[] = [
+  { id: 'af_heart', label: 'Heart (American, warm)', model: 'kokoro' },
+  { id: 'af_bella', label: 'Bella (American, bright)', model: 'kokoro' },
+  { id: 'af_nicole', label: 'Nicole (American, soft)', model: 'kokoro' },
+  { id: 'am_michael', label: 'Michael (American)', model: 'kokoro' },
+  { id: 'am_fenrir', label: 'Fenrir (American, deep)', model: 'kokoro' },
+  { id: 'am_puck', label: 'Puck (American, lively)', model: 'kokoro' },
+  { id: 'bf_emma', label: 'Emma (British)', model: 'kokoro' },
+  { id: 'bm_george', label: 'George (British)', model: 'kokoro' },
+  { id: 'bm_fable', label: 'Fable (British, calm)', model: 'kokoro' },
+  ...(['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'M5'] as const).map((v) => ({
+    id: `st:${v}`,
+    label: `${v[0] === 'F' ? 'Female' : 'Male'} ${v[1]}`,
+    model: 'supertonic' as const,
+  })),
 ];
+
+/** The neural voice models that run on this computer. */
+export const LOCAL_VOICE_MODELS: Record<LocalVoiceModel, { label: string; size: string; desc: string }> = {
+  kokoro: { label: 'Kokoro', size: 'about 330 MB', desc: 'Clear and quick (about half a second per sentence).' },
+  supertonic: { label: 'Supertonic', size: 'about 260 MB', desc: 'Livelier and more expressive (about a second per sentence).' },
+};
+
+/** Which local model a voice id belongs to. */
+export function voiceModel(id: string | undefined): LocalVoiceModel {
+  return id?.startsWith('st:') ? 'supertonic' : 'kokoro';
+}
+
+/** Voices of the online services. OpenAI voices are names; ElevenLabs voices are IDs from your voice library. */
+export const ONLINE_VOICES: Record<OnlineVoiceProvider, { id: string; label: string }[]> = {
+  openai: ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse'].map((v) => ({ id: v, label: v[0].toUpperCase() + v.slice(1) })),
+  elevenlabs: [
+    { id: '21m00Tcm4TlvDq8ikWAM', label: 'Rachel (calm)' },
+    { id: 'EXAVITQu4vr4xnSDxsL', label: 'Sarah (soft)' },
+    { id: 'pNInz6obpgDQGcFmaJgB', label: 'Adam (deep)' },
+  ],
+};
 
 /** The chat model that runs on this computer (Gemma 3 1B, 4-bit). Chosen for speed on laptop CPUs. */
 export const LOCAL_CHAT_MODEL = {

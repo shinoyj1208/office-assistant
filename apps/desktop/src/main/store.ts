@@ -33,6 +33,8 @@ function mergeSettings(saved: Partial<Settings> | undefined): Settings {
   // Older versions had a single "professional" personality and an offline-only provider.
   if (!['classic', 'friendly', 'chad'].includes(s.personality)) s.personality = 'classic';
   if (s.aiProvider === 'mock') s.aiProvider = 'local';
+  if (!['natural', 'online', 'system'].includes(s.voiceEngine)) s.voiceEngine = 'natural';
+  if (!['openai', 'elevenlabs'].includes(s.onlineVoiceProvider)) s.onlineVoiceProvider = 'openai';
   return s;
 }
 
